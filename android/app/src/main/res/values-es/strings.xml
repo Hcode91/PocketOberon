@@ -33,7 +33,7 @@
     <string name="game_options_of">Opciones de este juego · %1$s</string>
     <string name="library_empty">Tu biblioteca está vacía</string>
     <string name="library_empty_desc">Copia cada juego como carpeta (con eboot.bin y sce_sys/) dentro de\n%1$s\no añade otra carpeta donde ya los tengas.</string>
-    <string name="open_executable">Abrir un ejecutable</string>
+    <string name="open_executable">Abrir eboot.bin o instalar un .pkg</string>
 
     <!-- Categorías de ajustes -->
     <string name="category_graphics">Gráficos</string>
@@ -239,4 +239,15 @@
     <string name="ps4_core_setting_missing">Qué emulador ejecuta los juegos de PS4. Esta versión no incluye shadPS4, así que se usa el núcleo integrado.</string>
     <string name="ps4_core_shad">shadPS4</string>
     <string name="ps4_core_builtin">Integrado</string>
+
+    <!-- Instalar archivos PKG -->
+    <string name="pkg_installing_title">Instalando %1$s</string>
+    <string name="pkg_progress">%1$s de %2$s (%3$d%%)</string>
+    <string name="pkg_keep_open">Mantén PocketOberon abierto hasta que termine.</string>
+    <string name="pkg_installed">%1$s instalado en:\n%2$s\n\nYa está en tu biblioteca.</string>
+    <string name="pkg_installed_patch">Actualización de %1$s instalada en:\n%2$s</string>
+    <string name="pkg_failed">No se pudo instalar el PKG: %1$s</string>
+    <string name="pkg_cancelled">Instalación cancelada. La carpeta a medio descomprimir sigue en tu biblioteca; bórrala o instala de nuevo.</string>
+    <string name="pkg_cannot_open">No se pudo abrir el archivo.</string>
+    <string name="pkg_no_space">No hay espacio suficiente: el PKG ocupa %1$s y solo hay %2$s libres.</string>
 </resources>

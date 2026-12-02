@@ -35,7 +35,7 @@
     <string name="game_options_of">Options for this game · %1$s</string>
     <string name="library_empty">Your library is empty</string>
     <string name="library_empty_desc">Copy each game as a folder (with eboot.bin and sce_sys/) into\n%1$s\nor add another folder where you already keep them.</string>
-    <string name="open_executable">Open an executable</string>
+    <string name="open_executable">Open eboot.bin or install a .pkg</string>
 
     <!-- Settings categories -->
     <string name="category_graphics">Graphics</string>
@@ -274,4 +274,15 @@
     <string name="ps4_core_setting_missing">Which emulator runs PS4 games. This build does not include shadPS4, so the built-in core is used.</string>
     <string name="ps4_core_shad">shadPS4</string>
     <string name="ps4_core_builtin">Built-in</string>
+
+    <!-- Installing PKG files -->
+    <string name="pkg_installing_title">Installing %1$s</string>
+    <string name="pkg_progress">%1$s of %2$s (%3$d%%)</string>
+    <string name="pkg_keep_open">Keep PocketOberon open until it finishes.</string>
+    <string name="pkg_installed">Installed %1$s in:\n%2$s\n\nIt is now in your library.</string>
+    <string name="pkg_installed_patch">Installed the update for %1$s in:\n%2$s</string>
+    <string name="pkg_failed">Could not install the PKG: %1$s</string>
+    <string name="pkg_cancelled">Installation cancelled. The partly unpacked folder is still in your library folder; delete it or install again.</string>
+    <string name="pkg_cannot_open">The file could not be opened.</string>
+    <string name="pkg_no_space">Not enough free space: the PKG is %1$s and only %2$s is free.</string>
 </resources>

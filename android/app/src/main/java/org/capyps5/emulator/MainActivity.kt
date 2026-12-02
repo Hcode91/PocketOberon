@@ -36,6 +36,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import org.capyps5.emulator.model.GameItem
+import org.capyps5.emulator.pkg.PkgException
+import org.capyps5.emulator.pkg.PkgInstallDialog
+import org.capyps5.emulator.pkg.PkgInstallState
+import org.capyps5.emulator.pkg.PkgInstaller
+import org.capyps5.emulator.pkg.PkgSource
+import org.capyps5.emulator.pkg.formatSize
 import org.capyps5.emulator.ui.NavKey
 import org.capyps5.emulator.ui.OnNavKey
 import org.capyps5.emulator.ui.screens.HomeScreen
@@ -70,6 +76,9 @@ class MainActivity : CapyActivity() {
     private var showSupport by mutableStateOf(false)
     // First start after an update: the "what's new" card for the installed version.
     private var showWhatsNew by mutableStateOf(false)
+    // A PKG being unpacked into the library (null when none).
+    private var pkgInstall by mutableStateOf<PkgInstallState?>(null)
+    @Volatile private var pkgCancelled = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -124,6 +133,15 @@ class MainActivity : CapyActivity() {
                         onGameSelected = { GameActivity.launch(this@MainActivity, it) },
                         onAddGameFile = { uriString ->
                             lifecycleScope.launch {
+                                // A .pkg is unpacked into the library instead of being run.
+                                val uri = android.net.Uri.parse(uriString)
+                                if (withContext(Dispatchers.IO) { looksLikePkg(uri) }) {
+                                    installPkg(uri) {
+                                        games.clear()
+                                        games.addAll(scanLibrary())
+                                    }
+                                    return@launch
+                                }
                                 // Content-resolver reads of a picked eboot can be large;
                                 // keep them off the main thread, then launch the game.
                                 // Run the executable where it is, so the game keeps its sce_module/
@@ -162,12 +180,18 @@ class MainActivity : CapyActivity() {
                         onLibraryPicked = { settings.addLibraryPath(it) },
                         onClearShaderCache = ::clearShaderCache,
                         onSaveLog = ::saveLog,
-                        overlayActive = lastError != null || showWhatsNew || update != null || showSupport,
+                        overlayActive = lastError != null || showWhatsNew || update != null || showSupport || pkgInstall != null,
                     )
                     // One notice at a time: the crash report, what's new, an update, the support card.
                     val report = lastError
                     val pending = update
+                    val install = pkgInstall
                     when {
+                        install != null -> PkgInstallDialog(
+                            state = install,
+                            onCancel = { pkgCancelled = true },
+                            onClose = { pkgInstall = null },
+                        )
                         report != null -> CrashDialog(
                             report = report,
                             unexpected = lastErrorUnexpected,
@@ -233,6 +257,73 @@ class MainActivity : CapyActivity() {
 
     private companion object {
         const val SUPPORT_EVERY = 10
+    }
+
+    private fun openPkg(uri: android.net.Uri): PkgSource? {
+        val file = if (uri.scheme == "content") StoragePaths.documentUriToFile(this, uri) else uri.path?.let(::File)
+        if (file != null && file.isFile && file.canRead()) {
+            val raf = java.io.RandomAccessFile(file, "r")
+            return PkgSource(raf.channel) { raf.close() }
+        }
+        val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return null
+        val stream = java.io.FileInputStream(pfd.fileDescriptor)
+        return PkgSource(stream.channel) { stream.close(); pfd.close() }
+    }
+
+    private fun looksLikePkg(uri: android.net.Uri): Boolean = runCatching {
+        contentResolver.openInputStream(uri)?.use { input ->
+            val head = ByteArray(4)
+            input.read(head) == 4 && PkgInstaller.isPkg(head)
+        } ?: false
+    }.getOrDefault(false)
+
+    /** Unpacks a PKG into the first library folder, as <title id> (updates as <title id>-patch). */
+    private suspend fun installPkg(uri: android.net.Uri, onInstalled: () -> Unit) {
+        val name = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':') ?: "PKG"
+        pkgCancelled = false
+        pkgInstall = PkgInstallState(name)
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        var lastUpdate = 0L
+        val result = withContext(Dispatchers.IO) {
+            runCatching {
+                val source = openPkg(uri) ?: throw PkgException(getString(R.string.pkg_cannot_open))
+                source.use { src ->
+                    val info = PkgInstaller.readInfo(src)
+                    val target = File(libraryDir, if (info.isPatch) "${info.titleId}-patch" else info.titleId)
+                    val free = libraryDir.apply { mkdirs() }.usableSpace
+                    if (free < src.size) {
+                        throw PkgException(getString(R.string.pkg_no_space, formatSize(src.size), formatSize(free)))
+                    }
+                    PkgInstaller.install(src, target, isCancelled = { pkgCancelled }) { done, total, file ->
+                        val now = System.currentTimeMillis()
+                        if (now - lastUpdate > 250 || done == total) {
+                            lastUpdate = now
+                            pkgInstall = PkgInstallState(name, done, total, file)
+                        }
+                    }
+                    info to target
+                }
+            }
+        }
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        pkgInstall = result.fold(
+            onSuccess = { (info, target) ->
+                onInstalled()
+                PkgInstallState(
+                    name,
+                    result = getString(if (info.isPatch) R.string.pkg_installed_patch else R.string.pkg_installed, info.titleId, target.path),
+                )
+            },
+            onFailure = { error ->
+                android.util.Log.w("PocketOberon", "PKG install failed", error)
+                PkgInstallState(
+                    name,
+                    result = if (pkgCancelled) getString(R.string.pkg_cancelled)
+                        else getString(R.string.pkg_failed, error.message ?: error.javaClass.simpleName),
+                    failed = true,
+                )
+            },
+        )
     }
 
     /** Deletes the persisted pipeline cache of one game, or of every game when [titleId] is null. */
