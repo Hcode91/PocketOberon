@@ -1,0 +1,109 @@
+# SPDX-License-Identifier: GPL-2.0-only
+#
+# Builds the PS4 core (shadPS4 for ARM64 with FEX, from the Bachata S4 project) together with the
+# Linux runtime it runs in, and publishes them as the "ps4-runtime" release of this repository.
+# The APK workflow downloads that release, so this only needs to run when ps4/ changes.
+
+name: Build PS4 runtime
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'ps4/**'
+      - '.github/workflows/build-ps4-runtime.yml'
+
+concurrency:
+  group: ps4-runtime
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    container:
+      image: debian:trixie
+    steps:
+      - name: Install git
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates curl
+          git config --global --add safe.directory '*'
+
+      - name: Check out PocketOberon
+        uses: actions/checkout@v4
+        with:
+          path: pocketoberon
+
+      - name: Read pinned core revision
+        id: rev
+        run: echo "sha=$(tr -d '[:space:]' < pocketoberon/ps4/CORE_REVISION)" >> "$GITHUB_OUTPUT"
+
+      - name: Check out shadPS4 ARM64 core
+        uses: actions/checkout@v4
+        with:
+          repository: zenithblue-oss/shadps4-arm64
+          ref: ${{ steps.rev.outputs.sha }}
+          path: core
+          submodules: recursive
+
+      - name: Apply PocketOberon patches
+        working-directory: core
+        run: |
+          set -eu
+          for patch in ../pocketoberon/ps4/patches/*.patch; do
+            [ -e "$patch" ] || continue
+            echo "Applying $patch"
+            git apply --whitespace=nowarn "$patch"
+          done
+
+      - name: Install build dependencies
+        working-directory: core
+        env:
+          BACHATA_INSIDE_DEBIAN_CONTAINER: '1'
+        run: |
+          bash runtime/scripts/install-debian-runtime-deps.sh
+          # The Vortek client build looks for Vulkan headers here (Bachata's tree has Mesa checked out).
+          mkdir -p runtime/sources/mesa
+          ln -sfn "$PWD/externals/vulkan-headers/include" runtime/sources/mesa/include
+
+      - name: Build core and runtime
+        working-directory: core
+        run: bash runtime/scripts/build-runtime-debian.sh
+
+      - name: Collect runtime files
+        run: |
+          set -eu
+          out=dist
+          mkdir -p "$out"
+          cp core/android/BachataS4/app/src/main/assets/runtime/runtime.zip "$out/"
+          cp core/android/BachataS4/app/src/main/assets/runtime/manifest.json "$out/"
+          jni=core/android/BachataS4/core/runtime/src/main/jniLibs/arm64-v8a
+          # Only the glibc loader has to live in the APK's native library folder (Android only
+          # lets apps execute files from there); everything else stays inside runtime.zip.
+          cp "$jni/libbachata_host_loader.so" "$out/libps4_host_loader.so"
+          echo "${{ steps.rev.outputs.sha }}" > "$out/core-revision.txt"
+          ls -l "$out"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ps4-runtime
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish ps4-runtime release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ps4-runtime
+          name: PS4 runtime
+          body: |
+            shadPS4 ARM64 core and Linux runtime used by PocketOberon's PS4 mode.
+            Built from zenithblue-oss/shadps4-arm64 at ${{ steps.rev.outputs.sha }} plus PocketOberon's patches in ps4/patches.
+          prerelease: true
+          make_latest: false
+          files: dist/*

@@ -325,6 +325,15 @@ class Settings(context: Context) {
         prefs.edit().putBoolean("developer_tools", value).apply()
     }
 
+    /** PS4 games run on the shadPS4 core (when this APK bundles it) instead of the built-in one. */
+    var ps4ShadCore by mutableStateOf(prefs.getBoolean("ps4_shad_core", true))
+        private set
+
+    fun updatePs4ShadCore(value: Boolean) {
+        ps4ShadCore = value
+        prefs.edit().putBoolean("ps4_shad_core", value).apply()
+    }
+
     /** PocketOberon performance log: per-second CSV and a report in the library's logs folder. */
     var perfLog by mutableStateOf(prefs.getBoolean("perf_log", false))
         private set

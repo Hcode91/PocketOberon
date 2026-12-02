@@ -258,4 +258,20 @@
     <string name="vpad_save_global">Save for all games</string>
     <string name="vpad_save_game">Save for this game</string>
     <string name="cancel">Cancel</string>
+
+    <!-- PS4 mode (shadPS4 core) -->
+    <string name="ps4_unpacking">Preparing the PS4 core… (%1$d files)</string>
+    <string name="ps4_starting">Starting %1$s…</string>
+    <string name="ps4_unpack_failed">Could not unpack the PS4 core: %1$s</string>
+    <string name="ps4_start_failed">Could not start the PS4 core: %1$s</string>
+    <string name="ps4_core_exited">The PS4 core stopped (exit code %1$d, last error: %2$s).</string>
+    <string name="ps4_log_saved">Log: %1$s</string>
+    <string name="ps4_core_label">PS4 core: shadPS4</string>
+    <string name="ps4_resume">Resume</string>
+    <string name="ps4_exit">Exit game</string>
+    <string name="ps4_core_setting">PS4 core</string>
+    <string name="ps4_core_setting_desc">Which emulator runs PS4 games. shadPS4 (from Bachata S4) is more compatible.</string>
+    <string name="ps4_core_setting_missing">Which emulator runs PS4 games. This build does not include shadPS4, so the built-in core is used.</string>
+    <string name="ps4_core_shad">shadPS4</string>
+    <string name="ps4_core_builtin">Built-in</string>
 </resources>

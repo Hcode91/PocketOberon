@@ -10,6 +10,7 @@ plugins {
 android {
     namespace = "org.capyps5.emulator"
     compileSdk = 35
+    ndkVersion = "28.2.13676358"
 
     defaultConfig {
         applicationId = "com.hcode91.pocketoberon"
@@ -20,6 +21,21 @@ android {
 
         ndk {
             abiFilters.add("arm64-v8a")
+        }
+
+        // PS4 mode's X server and Vortek renderer (the Kyty core is built by the workflow).
+        externalNativeBuild {
+            cmake {
+                arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_PLATFORM=android-31")
+                // Only these two; libadrenotools' hook libraries already come from the core build.
+                targets += listOf("bachata_xserver", "vortekrenderer")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 
@@ -60,6 +76,11 @@ android {
         getByName("main") {
             jniLibs.srcDirs("src/main/jniLibs")
         }
+    }
+
+    androidResources {
+        // runtime.zip is deflated by the workflow; storing it again saves build time.
+        noCompress += "zip"
     }
 
     packaging {

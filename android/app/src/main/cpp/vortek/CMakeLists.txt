@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.22.1)
+
+project(VortekRenderer C)
+
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wno-unused-function -Wimplicit-function-declaration -DVK_USE_PLATFORM_ANDROID_KHR")
+
+add_library(vortekrenderer SHARED
+            src/main.c
+            src/vk_object.c
+            src/request_handler.c
+            src/vulkan_helper.c
+            src/vk_context.c
+            src/resource_memory.c
+            src/xwindow_swapchain.c
+            src/texture_decoder.c
+            src/shader_inspector.c
+            src/async_pipeline_creator.c
+            src/timeline_semaphore.c)
+
+target_include_directories(vortekrenderer PRIVATE include ../xserver/include)
+
+target_link_libraries(vortekrenderer
+                      adrenotools
+                      bachata_xserver
+                      log
+                      android)

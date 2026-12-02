@@ -30,6 +30,45 @@ object InputRouter {
         routeToUi = value
         onRouteChanged?.invoke(value)
     }
+
+    /**
+     * Where emulated-pad input goes. Null sends it to the built-in (Kyty) core through
+     * NativeBridge; PS4 mode sets its own sink, so that process never loads the Kyty library.
+     */
+    @Volatile
+    var padSink: PadSink? = null
+
+    fun sendPhysicalPad(buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float) {
+        val sink = padSink
+        if (sink != null) sink.physicalPad(buttons, lx, ly, rx, ry, l2, r2)
+        else NativeBridge.nativeSendControllerInput(buttons, lx, ly, rx, ry, l2, r2)
+    }
+
+    fun sendVirtualPad(buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float) {
+        val sink = padSink
+        if (sink != null) sink.virtualPad(buttons, lx, ly, rx, ry, l2, r2)
+        else NativeBridge.nativeSendControllerInput(buttons, lx, ly, rx, ry, l2, r2)
+    }
+
+    fun sendTouch(finger: Int, down: Boolean, x: Float, y: Float) {
+        val sink = padSink
+        if (sink != null) sink.touch(finger, down, x, y)
+        else NativeBridge.nativeSendTouch(finger, down, x, y)
+    }
+
+    fun setTouchpadClick(down: Boolean) {
+        val sink = padSink
+        if (sink != null) sink.touchpadClick(down)
+        else NativeBridge.nativeSetTouchpadClick(down)
+    }
+}
+
+/** Receives pad input for a core other than the built-in one. */
+interface PadSink {
+    fun physicalPad(buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float)
+    fun virtualPad(buttons: Int, lx: Float, ly: Float, rx: Float, ry: Float, l2: Float, r2: Float)
+    fun touch(finger: Int, down: Boolean, x: Float, y: Float)
+    fun touchpadClick(down: Boolean)
 }
 
 /** Full-screen activity whose physical controller drives the UI or, in game, the emulated pad. */
@@ -57,7 +96,7 @@ abstract class CapyActivity : ComponentActivity() {
     private var physicalR2 = 0f
 
     private fun sendPad() {
-        NativeBridge.nativeSendControllerInput(
+        InputRouter.sendPhysicalPad(
             keyButtons or axisButtons, physicalLx, physicalLy, physicalRx, physicalRy, physicalL2, physicalR2
         )
     }

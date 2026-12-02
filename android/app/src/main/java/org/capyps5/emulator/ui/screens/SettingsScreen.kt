@@ -127,7 +127,7 @@ fun SettingsScreen(
 
     val categories = remember(
         optionsVersion, settings.libraryPaths, message, driverMessage, settings.updateChecks, settings.developerTools,
-        settings.perfLog, settings.perfDeepProfiling,
+        settings.perfLog, settings.perfDeepProfiling, settings.ps4ShadCore,
     ) {
         listOf(
             SettingsCategory(context.getString(R.string.category_graphics), Icons.Outlined.Image) {
@@ -234,6 +234,15 @@ fun SettingsScreen(
                 listOf(
                     // The console language every game gets unless it has its own.
                     coreItem(CoreOption.Language),
+                    SettingItem(
+                        context.getString(R.string.ps4_core_setting),
+                        context.getString(
+                            if (org.capyps5.emulator.ps4.Ps4Runtime.isBundled(context)) R.string.ps4_core_setting_desc
+                            else R.string.ps4_core_setting_missing
+                        ),
+                        context.getString(if (settings.ps4ShadCore) R.string.ps4_core_shad else R.string.ps4_core_builtin),
+                        onStep = { settings.updatePs4ShadCore(!settings.ps4ShadCore) },
+                    ),
                     SettingItem(
                         context.getString(R.string.perf_log), context.getString(R.string.perf_log_desc),
                         context.getString(if (settings.perfLog) R.string.enabled else R.string.disabled),

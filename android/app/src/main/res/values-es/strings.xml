@@ -223,4 +223,20 @@
     <string name="vpad_save_global">Guardar para todos los juegos</string>
     <string name="vpad_save_game">Guardar para este juego</string>
     <string name="cancel">Cancelar</string>
+
+    <!-- Modo PS4 (núcleo shadPS4) -->
+    <string name="ps4_unpacking">Preparando el núcleo de PS4… (%1$d archivos)</string>
+    <string name="ps4_starting">Iniciando %1$s…</string>
+    <string name="ps4_unpack_failed">No se pudo descomprimir el núcleo de PS4: %1$s</string>
+    <string name="ps4_start_failed">No se pudo iniciar el núcleo de PS4: %1$s</string>
+    <string name="ps4_core_exited">El núcleo de PS4 se detuvo (código de salida %1$d, último error: %2$s).</string>
+    <string name="ps4_log_saved">Registro: %1$s</string>
+    <string name="ps4_core_label">Núcleo de PS4: shadPS4</string>
+    <string name="ps4_resume">Continuar</string>
+    <string name="ps4_exit">Salir del juego</string>
+    <string name="ps4_core_setting">Núcleo de PS4</string>
+    <string name="ps4_core_setting_desc">Qué emulador ejecuta los juegos de PS4. shadPS4 (de Bachata S4) es más compatible.</string>
+    <string name="ps4_core_setting_missing">Qué emulador ejecuta los juegos de PS4. Esta versión no incluye shadPS4, así que se usa el núcleo integrado.</string>
+    <string name="ps4_core_shad">shadPS4</string>
+    <string name="ps4_core_builtin">Integrado</string>
 </resources>

@@ -5,6 +5,10 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Rebuild the APK once a new PS4 runtime has been published, so it gets bundled.
+  workflow_run:
+    workflows: ["Build PS4 runtime"]
+    types: [completed]
 
 concurrency:
   group: build-${{ github.ref }}
@@ -79,6 +83,30 @@ jobs:
           done
           cp "$ANDROID_NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$JNI/"
           ls -l "$JNI"
+
+      - name: Bundle PS4 runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          dl=ps4-runtime-dl
+          if gh release download ps4-runtime -R "$GITHUB_REPOSITORY" -D "$dl" \
+              -p runtime.zip -p manifest.json -p libps4_host_loader.so; then
+            mkdir -p android/app/src/main/assets/ps4
+            # runtime.zip is stored uncompressed and the APK keeps .zip assets as they are, so
+            # recompress it here to roughly halve the APK size.
+            python3 - "$dl/runtime.zip" android/app/src/main/assets/ps4/runtime.zip <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as src, zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED, compresslevel=6) as dst:
+              for info in src.infolist():
+                  dst.writestr(info.filename, src.read(info.filename))
+          PY
+            mv "$dl/manifest.json" android/app/src/main/assets/ps4/
+            mv "$dl/libps4_host_loader.so" android/app/src/main/jniLibs/arm64-v8a/
+            ls -l android/app/src/main/assets/ps4
+          else
+            echo "::warning::No ps4-runtime release yet; this APK has no PS4 core. Run the 'Build PS4 runtime' workflow."
+          fi
 
       - name: Build APK
         working-directory: android

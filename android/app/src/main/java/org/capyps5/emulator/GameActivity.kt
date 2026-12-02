@@ -11,6 +11,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.lifecycleScope
 import org.capyps5.emulator.model.GameItem
+import org.capyps5.emulator.ps4.Ps4GameActivity
+import org.capyps5.emulator.ps4.Ps4Runtime
 import org.capyps5.emulator.telemetry.PerfLogger
 import org.libsdl.app.SDL
 import org.capyps5.emulator.ui.screens.EmulationScreen
@@ -36,6 +38,10 @@ class GameActivity : CapyActivity() {
         fun errorFile(context: Context) = File(context.filesDir, "last_error.txt")
 
         fun launch(context: Context, game: GameItem) {
+            if (game.isPs4 && Settings(context).ps4ShadCore && Ps4Runtime.isBundled(context)) {
+                Ps4GameActivity.launch(context, game.titleId, game.titleName, game.elfPath)
+                return
+            }
             context.startActivity(
                 Intent(context, GameActivity::class.java)
                     .putExtra(EXTRA_TITLE_ID, game.titleId)

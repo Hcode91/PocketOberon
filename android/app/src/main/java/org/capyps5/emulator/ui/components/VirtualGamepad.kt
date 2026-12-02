@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.capyps5.emulator.InputRouter
 import org.capyps5.emulator.NativeBridge
 import kotlin.math.hypot
 
@@ -61,7 +62,7 @@ fun VirtualGamepad(
     var buttons by remember { mutableIntStateOf(0) }
     val axes = remember { FloatArray(6) } // lx, ly, rx, ry, l2, r2
 
-    fun send() = NativeBridge.nativeSendControllerInput(buttons, axes[0], axes[1], axes[2], axes[3], axes[4], axes[5])
+    fun send() = InputRouter.sendVirtualPad(buttons, axes[0], axes[1], axes[2], axes[3], axes[4], axes[5])
     fun button(mask: Int, pressed: Boolean) {
         buttons = if (pressed) buttons or mask else buttons and mask.inv()
         send()
@@ -160,21 +161,21 @@ fun Touchpad(modifier: Modifier = Modifier) {
                                 val slot = (0..1).firstOrNull { s -> fingers.values.none { it.first == s } } ?: continue
                                 fingers[id] = Triple(slot, change.uptimeMillis, change.position)
                                 if (fingers.size == 1) moved = false
-                                NativeBridge.nativeSendTouch(slot, true, x, y)
+                                InputRouter.sendTouch(slot, true, x, y)
                             } else if (change.pressed) {
                                 val finger = fingers[id] ?: continue
                                 if ((change.position - finger.third).getDistance() > 12f) moved = true
-                                NativeBridge.nativeSendTouch(finger.first, true, x, y)
+                                InputRouter.sendTouch(finger.first, true, x, y)
                             } else {
                                 val finger = fingers.remove(id) ?: continue
-                                NativeBridge.nativeSendTouch(finger.first, false, x, y)
+                                InputRouter.sendTouch(finger.first, false, x, y)
                                 // A short tap without movement is a click of the pad.
                                 if (!moved && fingers.isEmpty() && change.uptimeMillis - finger.second < 250) {
                                     clicked = true
-                                    NativeBridge.nativeSetTouchpadClick(true)
+                                    InputRouter.setTouchpadClick(true)
                                     scope.launch {
                                         delay(90)
-                                        NativeBridge.nativeSetTouchpadClick(false)
+                                        InputRouter.setTouchpadClick(false)
                                         clicked = false
                                     }
                                 }

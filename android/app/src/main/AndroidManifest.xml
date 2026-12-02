@@ -49,6 +49,15 @@
             android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.CapyPS5" />
 
+        <!-- PS4 games on the shadPS4 core, also in their own process. -->
+        <activity
+            android:name=".ps4.Ps4GameActivity"
+            android:exported="false"
+            android:process=":ps4"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode"
+            android:screenOrientation="sensorLandscape"
+            android:theme="@style/Theme.CapyPS5" />
+
         <!-- Shares downloaded update APKs (cache/updates) with the system installer. -->
         <provider
             android:name="androidx.core.content.FileProvider"
