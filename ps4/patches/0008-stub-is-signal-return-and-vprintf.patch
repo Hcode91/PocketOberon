@@ -1,0 +1,46 @@
+diff --git a/src/core/libraries/kernel/kernel.cpp b/src/core/libraries/kernel/kernel.cpp
+index 5419e051..0b1c1c22 100644
+--- a/src/core/libraries/kernel/kernel.cpp
++++ b/src/core/libraries/kernel/kernel.cpp
+@@ -262,6 +262,13 @@ void* PS4_SYSV_ABI sceKernelGetSanitizerNewReplaceExternal() {
+ 
+ // Same as above for the malloc replacement hook (libc.prx asks for it while starting;
+ // R-GEAR CUSA34113 dereferenced the ENOSYS fallback and crashed).
++// libunwind asks whether a frame's return address is the kernel's signal trampoline. Guest code
++// never returns through one here. Unresolved, the call returned -ENOSYS, which reads as "yes",
++// so exception unwinding treated ordinary frames as signal frames.
++s32 PS4_SYSV_ABI KernelIsSignalReturn(u64 /*pc*/) {
++    return 0;
++}
++
+ void* PS4_SYSV_ABI sceKernelGetSanitizerMallocReplaceExternal() {
+     LOG_TRACE(Kernel, "(STUBBED) sanitizer disabled, returning nullptr");
+     return nullptr;
+@@ -572,6 +579,7 @@ void RegisterLib(Core::Loader::SymbolsResolver* sym) {
+                  sceKernelGetSanitizerNewReplaceExternal);
+     LIB_FUNCTION("py6L8jiVAN8", "libkernel", 1, "libkernel",
+                  sceKernelGetSanitizerMallocReplaceExternal);
++    LIB_FUNCTION("crb5j7mkk1c", "libkernel", 1, "libkernel", KernelIsSignalReturn);
+ }
+ 
+ } // namespace Libraries::Kernel
+diff --git a/src/core/libraries/libc_internal/libc_internal_io.cpp b/src/core/libraries/libc_internal/libc_internal_io.cpp
+index 8d5f6d5a..ec2b1bd4 100644
+--- a/src/core/libraries/libc_internal/libc_internal_io.cpp
++++ b/src/core/libraries/libc_internal/libc_internal_io.cpp
+@@ -463,7 +463,15 @@ s32 PS4_SYSV_ABI internal_fclose(OrbisFILE* file) {
+     return 0;
+ }
+ 
++// The guest va_list cannot be forwarded to the host's vprintf; drop the output instead of
++// returning -ENOSYS from an unresolved import.
++s32 PS4_SYSV_ABI internal_vprintf_discard(const char* /*format*/, void* /*args*/) {
++    return 0;
++}
++
+ void RegisterlibSceLibcInternalIo(Core::Loader::SymbolsResolver* sym) {
++    LIB_FUNCTION("GMpvxPFW924", "libSceLibcInternal", 1, "libSceLibcInternal",
++                 internal_vprintf_discard);
+     LIB_FUNCTION("eLdDw6l0-bU", "libSceLibcInternal", 1, "libSceLibcInternal", internal_snprintf);
+     LIB_FUNCTION("MUjC4lbHrK4", "libSceLibcInternal", 1, "libSceLibcInternal", internal_fflush);
+     LIB_FUNCTION("xGT4Mc55ViQ", "libSceLibcInternal", 1, "libSceLibcInternal", internal__Fofind);
