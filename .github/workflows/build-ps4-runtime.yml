@@ -92,15 +92,18 @@ jobs:
       - name: Build core and runtime
         working-directory: core
         env:
-          CMAKE_C_COMPILER_LAUNCHER: ccache
-          CMAKE_CXX_COMPILER_LAUNCHER: ccache
-          CCACHE_DIR: ${{ github.workspace }}/.ccache
-          CCACHE_BASEDIR: ${{ github.workspace }}
           CCACHE_MAXSIZE: 3G
           CCACHE_COMPRESS: 'true'
           CCACHE_COMPILERCHECK: '%compiler% --version'
           CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros,pch_defines
         run: |
+          set -eu
+          # Inside the container the workspace is $GITHUB_WORKSPACE, not github.workspace.
+          export CCACHE_DIR="$GITHUB_WORKSPACE/.ccache" CCACHE_BASEDIR="$GITHUB_WORKSPACE"
+          # Use ccache's compiler symlinks rather than a CMake launcher: a launcher on top of
+          # the build's own ccache detection made ccache try to run "ccache" as the compiler.
+          update-ccache-symlinks
+          export PATH="/usr/lib/ccache:$PATH"
           ccache -z
           bash runtime/scripts/build-runtime-debian.sh
           ccache -s
