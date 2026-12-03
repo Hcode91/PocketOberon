@@ -189,11 +189,28 @@ class Ps4Session(
         val proc = builder.start()
         process = proc
         Log.i(TAG, "started PS4 core: ${command.joinToString(" ")}")
+        val out = logFile.outputStream().buffered()
+        val outLock = Any()
         thread(name = "ps4-log", isDaemon = true) {
             runCatching {
-                logFile.outputStream().buffered().use { out ->
-                    proc.inputStream.copyTo(out)
+                val buffer = ByteArray(16 * 1024)
+                val input = proc.inputStream
+                while (true) {
+                    val n = input.read(buffer)
+                    if (n < 0) break
+                    synchronized(outLock) { out.write(buffer, 0, n) }
                 }
+            }
+            synchronized(outLock) { runCatching { out.close() } }
+        }
+        // Memory use of this process (X server, Vortek) and the core, every 2 s, into the same log.
+        // Android's low-memory killer ends the game without a message, so this is the only record.
+        thread(name = "ps4-mem", isDaemon = true) {
+            while (runCatching { proc.exitValue() }.isFailure) {
+                val line = "[PocketOberon.Mem] " + memorySnapshot() + "\n"
+                synchronized(outLock) { runCatching { out.write(line.toByteArray()); out.flush() } }
+                Log.i(TAG, line.trim())
+                Thread.sleep(2000)
             }
         }
         thread(name = "ps4-wait", isDaemon = true) {
@@ -202,6 +219,40 @@ class Ps4Session(
             setState(State.Stopped)
             listener?.onExited(code)
         }
+    }
+
+    private fun memorySnapshot(): String {
+        fun status(pid: String): Map<String, Long> = runCatching {
+            File("/proc/$pid/status").readLines().mapNotNull { line ->
+                val parts = line.split(Regex("\\s+"))
+                if (parts.size >= 2 && parts[0].endsWith(":") && parts.getOrNull(2) == "kB")
+                    parts[0].trimEnd(':') to (parts[1].toLongOrNull() ?: 0L) else null
+            }.toMap()
+        }.getOrDefault(emptyMap())
+        fun children(pid: String): List<String> =
+            File("/proc/$pid/task").listFiles().orEmpty().flatMap { task ->
+                runCatching { File(task, "children").readText().trim().split(' ').filter { it.isNotEmpty() } }
+                    .getOrDefault(emptyList())
+            }
+        val descendants = mutableListOf<String>()
+        val pending = ArrayDeque(children("self"))
+        while (pending.isNotEmpty()) {
+            val pid = pending.removeFirst()
+            descendants += pid
+            pending.addAll(children(pid))
+        }
+        val available = runCatching {
+            File("/proc/meminfo").readLines().first { it.startsWith("MemAvailable:") }
+                .split(Regex("\\s+"))[1].toLong() / 1024
+        }.getOrDefault(-1L)
+        val self = status("self")
+        val core = descendants.map { status(it) }
+        fun mb(kb: Long) = kb / 1024
+        return "available=${available}MB app=${mb(self["VmRSS"] ?: 0)}MB" +
+            " (anon ${mb(self["RssAnon"] ?: 0)} shmem ${mb(self["RssShmem"] ?: 0)})" +
+            " core=${mb(core.sumOf { it["VmRSS"] ?: 0 })}MB" +
+            " (anon ${mb(core.sumOf { it["RssAnon"] ?: 0 })} file ${mb(core.sumOf { it["RssFile"] ?: 0 })}" +
+            " shmem ${mb(core.sumOf { it["RssShmem"] ?: 0 })}) swap=${mb(core.sumOf { it["VmSwap"] ?: 0 })}MB"
     }
 
     /**
