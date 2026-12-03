@@ -1,0 +1,46 @@
+diff --git a/src/core/address_space.cpp b/src/core/address_space.cpp
+index ad642717..5285f33a 100644
+--- a/src/core/address_space.cpp
++++ b/src/core/address_space.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#include <cstdlib>
+ #include <map>
+ #include <fstream>
+ #include <string>
+@@ -21,6 +22,7 @@
+ #else
+ #include <fcntl.h>
+ #include <sys/mman.h>
++#include <unistd.h>
+ #endif
+ 
+ #if defined(__APPLE__) && defined(ARCH_X86_64)
+@@ -769,7 +771,24 @@ struct AddressSpace::Impl {
+         // so please, do not, add MFD_* whatever unless you ifdef it away (must be 0 for FBSD)
+         // using sized pages as well causes incessant vm_reclaim calls in kernel, do not use on FBSD
+         // under any circumstances.
+-        backing_fd = memfd_create("BackingDmem", 0);
++        // PocketOberon: back guest memory with a regular file when asked to. Android can only
++        // push memfd (shmem) pages into compressed swap and kills the app once that fills up;
++        // pages of a file are written back to storage and dropped instead, so a PS4 game whose
++        // memory does not fit in RAM keeps running.
++        backing_fd = -1;
++        if (const char* path = std::getenv("POCKETOBERON_DMEM_FILE"); path && *path) {
++            backing_fd = open(path, O_RDWR | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
++            if (backing_fd >= 0) {
++                unlink(path); // freed when the core exits
++                LOG_INFO(Kernel_Vmm, "Guest memory backed by file {}", path);
++            } else {
++                LOG_WARNING(Kernel_Vmm, "Cannot open {} ({}), using memfd", path,
++                            strerror(errno));
++            }
++        }
++        if (backing_fd < 0) {
++            backing_fd = memfd_create("BackingDmem", 0);
++        }
+         if (backing_fd < 0) {
+             LOG_CRITICAL(Kernel_Vmm, "memfd_create failed: {}", strerror(errno));
+             throw std::bad_alloc{};

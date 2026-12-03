@@ -181,6 +181,9 @@ class Ps4Session(
             // glibc registers rseq for every thread at start-up and Android's app seccomp
             // filter rejects it (exit 159 = SIGSYS). BachataS4 sets the same.
             put("GLIBC_TUNABLES", "glibc.pthread.rseq=0")
+            // Back the PS4's memory with a file instead of RAM-only shared memory, so Android can
+            // page it out to storage instead of killing the game (see patch 0010).
+            put("POCKETOBERON_DMEM_FILE", File(context.filesDir, "ps4/dmem.bin").apply { delete() }.path)
             // Crash diagnostics BachataS4 turns on: blocked system calls and registers.
             put("BACHATA_FEX_TRACE_SIGSYS", "1")
             put("BACHATA_CRASH_REGISTERS", "1")
