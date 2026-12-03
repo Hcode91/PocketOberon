@@ -206,8 +206,11 @@ class Ps4Session(
         // Memory use of this process (X server, Vortek) and the core, every 2 s, into the same log.
         // Android's low-memory killer ends the game without a message, so this is the only record.
         thread(name = "ps4-mem", isDaemon = true) {
+            var tick = 0
             while (runCatching { proc.exitValue() }.isFailure) {
-                val line = "[PocketOberon.Mem] " + memorySnapshot() + "\n"
+                var line = "[PocketOberon.Mem] " + memorySnapshot() + "\n"
+                // Every 10 s, which address ranges of the core hold that memory.
+                if (tick++ % 5 == 2) line += largestMappings()
                 synchronized(outLock) { runCatching { out.write(line.toByteArray()); out.flush() } }
                 Log.i(TAG, line.trim())
                 Thread.sleep(2000)
@@ -220,6 +223,31 @@ class Ps4Session(
             listener?.onExited(code)
         }
     }
+
+    private var corePids: List<String> = emptyList()
+
+    /** The core's ten largest resident mappings, from /proc/<pid>/smaps. */
+    private fun largestMappings(): String = runCatching {
+        val sb = StringBuilder()
+        for (pid in corePids) {
+            data class Range(val header: String, var rss: Long = 0, var swap: Long = 0)
+            val ranges = mutableListOf<Range>()
+            File("/proc/$pid/smaps").forEachLine { line ->
+                val first = line.substringBefore(' ')
+                when {
+                    first.contains('-') && !first.endsWith(':') -> ranges += Range(line)
+                    first == "Rss:" -> ranges.lastOrNull()?.rss = line.split(Regex("\\s+"))[1].toLong()
+                    first == "Swap:" -> ranges.lastOrNull()?.swap = line.split(Regex("\\s+"))[1].toLong()
+                }
+            }
+            ranges.sortedByDescending { it.rss + it.swap }.take(10).forEach { r ->
+                val parts = r.header.split(Regex("\\s+"))
+                sb.append("[PocketOberon.Mem]   pid $pid ${parts[0]} off=${parts.getOrNull(2)} rss=${r.rss / 1024}MB swap=${r.swap / 1024}MB ")
+                    .append(parts.getOrNull(5) ?: "").append('\n')
+            }
+        }
+        sb.toString()
+    }.getOrDefault("")
 
     private fun memorySnapshot(): String {
         fun status(pid: String): Map<String, Long> = runCatching {
@@ -253,6 +281,7 @@ class Ps4Session(
             File("/proc/meminfo").readLines().first { it.startsWith("MemAvailable:") }
                 .split(Regex("\\s+"))[1].toLong() / 1024
         }.getOrDefault(-1L)
+        corePids = descendants.toList()
         val self = status("self")
         val core = descendants.map { status(it) }
         fun mb(kb: Long) = kb / 1024
