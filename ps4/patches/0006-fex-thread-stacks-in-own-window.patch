@@ -1,0 +1,18 @@
+diff --git a/src/core/libraries/kernel/threads/stack.cpp b/src/core/libraries/kernel/threads/stack.cpp
+index c16b7478..f31350aa 100644
+--- a/src/core/libraries/kernel/threads/stack.cpp
++++ b/src/core/libraries/kernel/threads/stack.cpp
+@@ -84,8 +84,12 @@ int ThreadState::CreateStack(PthreadAttr* attr) {
+         // Auto-place from DEFAULT_MAPPING_BASE (0x200000000). The usrstack
+         // region overlaps Android host stacks and is not 1:1 under FEX.
+         thread_list_lock.unlock();
++        // Keep thread stacks in their own window instead of between the game's heap mappings,
++        // as on real hardware (stacks live far above the heap there). Unity's GC treated a
++        // stack placed right after its heap chunks as heap (Have a Nice Death).
++        static constexpr VAddr FexStackWindow = 0x600000000ULL;
+         stackaddr = 0;
+-        ret = memory->MapMemory(reinterpret_cast<void**>(&stackaddr), 0,
++        ret = memory->MapMemory(reinterpret_cast<void**>(&stackaddr), FexStackWindow,
+                                 stacksize + guardsize, Core::MemoryProt::CpuReadWrite,
+                                 Core::MemoryMapFlags::NoFlags, Core::VMAType::Stack);
+     } else {
