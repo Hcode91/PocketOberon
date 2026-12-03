@@ -134,7 +134,13 @@ class Ps4GameActivity : CapyActivity() {
             }
 
             override fun onExited(exitCode: Int) {
-                runOnUiThread { fail(getString(R.string.ps4_core_exited, exitCode, lastError ?: "-")) }
+                val reason = when (exitCode) {
+                    128 + 31 -> getString(R.string.ps4_exit_sigsys)
+                    128 + 9 -> getString(R.string.ps4_exit_killed)
+                    128 + 11 -> getString(R.string.ps4_exit_segv)
+                    else -> lastError ?: "-"
+                }
+                runOnUiThread { fail(getString(R.string.ps4_core_exited, exitCode, reason)) }
             }
         }
 

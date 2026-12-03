@@ -229,7 +229,10 @@
     <string name="ps4_starting">Iniciando %1$s…</string>
     <string name="ps4_unpack_failed">No se pudo descomprimir el núcleo de PS4: %1$s</string>
     <string name="ps4_start_failed">No se pudo iniciar el núcleo de PS4: %1$s</string>
-    <string name="ps4_core_exited">El núcleo de PS4 se detuvo (código de salida %1$d, último error: %2$s).</string>
+    <string name="ps4_core_exited">El núcleo de PS4 se detuvo (código de salida %1$d: %2$s).</string>
+    <string name="ps4_exit_sigsys">Android bloqueó una llamada al sistema del núcleo (SIGSYS)</string>
+    <string name="ps4_exit_killed">el núcleo fue cerrado, probablemente por usar demasiada memoria</string>
+    <string name="ps4_exit_segv">el núcleo falló (fallo de segmentación)</string>
     <string name="ps4_log_saved">Registro: %1$s</string>
     <string name="ps4_core_label">Núcleo de PS4: shadPS4</string>
     <string name="ps4_resume">Continuar</string>

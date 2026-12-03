@@ -264,7 +264,10 @@
     <string name="ps4_starting">Starting %1$s…</string>
     <string name="ps4_unpack_failed">Could not unpack the PS4 core: %1$s</string>
     <string name="ps4_start_failed">Could not start the PS4 core: %1$s</string>
-    <string name="ps4_core_exited">The PS4 core stopped (exit code %1$d, last error: %2$s).</string>
+    <string name="ps4_core_exited">The PS4 core stopped (exit code %1$d: %2$s).</string>
+    <string name="ps4_exit_sigsys">Android blocked a system call the core made (SIGSYS)</string>
+    <string name="ps4_exit_killed">the core was killed, most likely for using too much memory</string>
+    <string name="ps4_exit_segv">the core crashed (segmentation fault)</string>
     <string name="ps4_log_saved">Log: %1$s</string>
     <string name="ps4_core_label">PS4 core: shadPS4</string>
     <string name="ps4_resume">Resume</string>

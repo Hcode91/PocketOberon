@@ -175,6 +175,13 @@ class Ps4Session(
             put("SSL_CERT_FILE", File(runtimeRoot, "etc/ssl/certs/ca-certificates.crt").path)
             val xkb = File(runtimeRoot, "usr/share/X11/xkb")
             if (xkb.isDirectory) put("XKB_CONFIG_ROOT", xkb.path)
+            // glibc registers rseq for every thread at start-up; Android's app seccomp
+            // filter can reject it, which kills the core before it prints anything
+            // (exit 159 = SIGSYS). The emulator doesn't need rseq.
+            put("GLIBC_TUNABLES", "glibc.pthread.rseq=0")
+            // Library-loading trace on stderr, so a crash before shadPS4's own logging
+            // still shows in the log how far start-up got.
+            put("LD_DEBUG", "libs")
             remove("LD_PRELOAD")
         }
         logFile.parentFile?.mkdirs()
