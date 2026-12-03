@@ -225,6 +225,7 @@
     <string name="cancel">Cancelar</string>
 
     <!-- Modo PS4 (núcleo shadPS4) -->
+    <string name="game_update_installed">Actualización instalada</string>
     <string name="ps4_unpacking">Preparando el núcleo de PS4… (%1$d archivos)</string>
     <string name="ps4_starting">Iniciando %1$s…</string>
     <string name="ps4_unpack_failed">No se pudo descomprimir el núcleo de PS4: %1$s</string>

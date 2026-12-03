@@ -15,6 +15,8 @@ data class GameItem(
     val version: String? = null,
     /** True for PS4 games (sce_sys/param.sfo), which run through the backward compatibility layer. */
     val isPs4: Boolean = false,
+    /** True when an update is installed beside the game (the core applies it at launch). */
+    val hasUpdate: Boolean = false,
 ) {
     /** Unreal Engine build (UE4/UE5 command-line file or engine folder in app0). */
     val isUnreal: Boolean get() = isUnrealDir(File(directoryPath))
@@ -123,20 +125,43 @@ data class GameItem(
             result
         }.getOrNull()
 
+        /** Suffixes of the folders the PS4 core reads next to a game: updates and mods. */
+        private val ADD_ON_SUFFIXES = listOf("-UPDATE", "-patch", "-mods")
+
+        /** An update or mod folder that belongs to a game beside it, not a game of its own. */
+        private fun isAddOnDir(dir: File): Boolean = dir.isDirectory &&
+            ADD_ON_SUFFIXES.any { suffix ->
+                dir.name.endsWith(suffix) &&
+                    File(dir.parentFile, dir.name.removeSuffix(suffix)).isDirectory
+            }
+
+        /** Shows the version of an installed update (<game>-UPDATE or <game>-patch) on the game. */
+        private fun withUpdate(item: GameItem): GameItem {
+            if (!item.isPs4) return item
+            val dir = File(item.directoryPath)
+            val update = listOf("-UPDATE", "-patch")
+                .map { File(dir.parentFile, dir.name + it) }
+                .firstOrNull { it.isDirectory } ?: return item
+            val version = readSfo(File(update, "sce_sys/param.sfo"))
+                ?.let { (it["APP_VER"] as? String)?.ifEmpty { null } }
+            return item.copy(version = version ?: item.version, hasUpdate = true)
+        }
+
         /**
          * Scans a library folder for games. The folder may itself be a game (eboot.bin inside it),
          * hold game folders, or hold folders that each wrap one game folder (dumps are often
          * nested, e.g. "Game name/PPSA01234-app/eboot.bin"), so two levels below it are checked.
          */
         fun scan(root: File): List<GameItem> {
-            if (File(root, "eboot.bin").isFile) return listOf(fromGameDir(root))
+            if (File(root, "eboot.bin").isFile) return listOf(withUpdate(fromGameDir(root)))
             val entries = root.listFiles() ?: return emptyList()
             return entries.sortedBy { it.name.lowercase() }.flatMap { f ->
                 when {
-                    f.isDirectory && File(f, "eboot.bin").isFile -> listOf(fromGameDir(f))
+                    isAddOnDir(f) -> emptyList()
+                    f.isDirectory && File(f, "eboot.bin").isFile -> listOf(withUpdate(fromGameDir(f)))
                     f.isDirectory -> f.listFiles()
-                        ?.filter { it.isDirectory && File(it, "eboot.bin").isFile }
-                        ?.map { fromGameDir(it) }
+                        ?.filter { it.isDirectory && !isAddOnDir(it) && File(it, "eboot.bin").isFile }
+                        ?.map { withUpdate(fromGameDir(it)) }
                         .orEmpty()
                     f.isFile && f.extension.lowercase() in setOf("elf", "self") ->
                         listOf(GameItem(f.nameWithoutExtension, f.name, f.parent ?: root.absolutePath, f.absolutePath))

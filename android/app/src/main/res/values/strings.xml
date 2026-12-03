@@ -260,6 +260,7 @@
     <string name="cancel">Cancel</string>
 
     <!-- PS4 mode (shadPS4 core) -->
+    <string name="game_update_installed">Update installed</string>
     <string name="ps4_unpacking">Preparing the PS4 core… (%1$d files)</string>
     <string name="ps4_starting">Starting %1$s…</string>
     <string name="ps4_unpack_failed">Could not unpack the PS4 core: %1$s</string>
