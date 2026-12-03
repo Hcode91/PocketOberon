@@ -60,7 +60,7 @@ jobs:
           set -eu
           git submodule init
           git config submodule.externals/mesa-kosmickrisp.update none
-          git -c protocol.version=2 submodule update --depth 1 --recursive --jobs 8
+          git -c protocol.version=2 submodule update --init --depth 1 --recursive --jobs 8
 
       - name: Apply PocketOberon patches
         working-directory: core
