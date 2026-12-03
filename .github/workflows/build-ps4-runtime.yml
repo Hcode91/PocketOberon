@@ -32,7 +32,7 @@ jobs:
       - name: Install git
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends git ca-certificates curl
+          apt-get install -y --no-install-recommends git ca-certificates curl ccache zstd
           git config --global --add safe.directory '*'
 
       - name: Check out PocketOberon
@@ -50,7 +50,17 @@ jobs:
           repository: zenithblue-oss/shadps4-arm64
           ref: ${{ steps.rev.outputs.sha }}
           path: core
-          submodules: recursive
+          submodules: false
+
+      # externals/mesa-kosmickrisp is the macOS Vulkan driver and is only built on Apple, but it
+      # pulls in a full Mesa clone from freedesktop.org that took over 30 minutes. Skip it.
+      - name: Check out core submodules
+        working-directory: core
+        run: |
+          set -eu
+          git submodule init
+          git config submodule.externals/mesa-kosmickrisp.update none
+          git -c protocol.version=2 submodule update --depth 1 --recursive --jobs 8
 
       - name: Apply PocketOberon patches
         working-directory: core
@@ -72,9 +82,28 @@ jobs:
           mkdir -p runtime/sources/mesa
           ln -sfn "$PWD/externals/vulkan-headers/include" runtime/sources/mesa/include
 
+      - name: Restore compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ps4-runtime-ccache-${{ github.run_id }}
+          restore-keys: ps4-runtime-ccache-
+
       - name: Build core and runtime
         working-directory: core
-        run: bash runtime/scripts/build-runtime-debian.sh
+        env:
+          CMAKE_C_COMPILER_LAUNCHER: ccache
+          CMAKE_CXX_COMPILER_LAUNCHER: ccache
+          CCACHE_DIR: ${{ github.workspace }}/.ccache
+          CCACHE_BASEDIR: ${{ github.workspace }}
+          CCACHE_MAXSIZE: 3G
+          CCACHE_COMPRESS: 'true'
+          CCACHE_COMPILERCHECK: '%compiler% --version'
+          CCACHE_SLOPPINESS: include_file_mtime,include_file_ctime,time_macros,pch_defines
+        run: |
+          ccache -z
+          bash runtime/scripts/build-runtime-debian.sh
+          ccache -s
 
       - name: Collect runtime files
         run: |
