@@ -1,0 +1,56 @@
+diff --git a/src/core/fex/fex_guest_engine.cpp b/src/core/fex/fex_guest_engine.cpp
+index 174ba477..47985f37 100644
+--- a/src/core/fex/fex_guest_engine.cpp
++++ b/src/core/fex/fex_guest_engine.cpp
+@@ -18,6 +18,7 @@
+ #include <FEXCore/Utils/LogManager.h>
+ 
+ #include <sys/mman.h>
++#include <sys/uio.h>
+ #include <unistd.h>
+ #include <ucontext.h>
+ 
+@@ -479,7 +480,7 @@ public:
+ // Diagnostics: every 10 s, a thread that made many HLE calls logs its busiest ones, so a guest
+ // thread spinning on one call (a retry loop, a busy wait) shows up in the log with the
+ // operation numbers of its calls (BACHATA_FEX_VENEER lines map them to names).
+-static void CountHleCall(uint64_t operation) {
++static void CountHleCall(uint64_t operation, uint64_t guest_rsp) {
+   thread_local std::unordered_map<uint64_t, uint64_t> counts;
+   thread_local uint64_t total = 0;
+   thread_local auto window_start = std::chrono::steady_clock::now();
+@@ -501,6 +502,25 @@ static void CountHleCall(uint64_t operation) {
+                    static_cast<unsigned long long>(top[i].second));
+     }
+     std::fprintf(stderr, "\n");
++    // Code addresses on the guest stack of this (hot) call: a rough guest backtrace of the loop.
++    std::fprintf(stderr, "BACHATA_HLE_RATE stack op%llu:", static_cast<unsigned long long>(operation));
++    if (guest_rsp >= 0x100000000ULL && guest_rsp < 0x900000000ULL) {
++      // Read through process_vm_readv: the scan may run past the top of the stack.
++      uint64_t words[160] = {};
++      const iovec local{words, sizeof(words)};
++      const iovec remote{reinterpret_cast<void*>(static_cast<uintptr_t>(guest_rsp)), sizeof(words)};
++      const ssize_t got = process_vm_readv(getpid(), &local, 1, &remote, 1, 0);
++      const int count = got > 0 ? static_cast<int>(got / 8) : 0;
++      int shown = 0;
++      for (int i = 0; i < count && shown < 16; ++i) {
++        const uint64_t w = words[i];
++        if (w >= 0x800000000ULL && w < 0x810000000ULL) {
++          std::fprintf(stderr, " +%#x=%#llx", i * 8, static_cast<unsigned long long>(w));
++          ++shown;
++        }
++      }
++    }
++    std::fprintf(stderr, "\n");
+   }
+   counts.clear();
+   total = 0;
+@@ -763,7 +783,7 @@ static void CountHleCall(uint64_t operation) {
+ 
+     GuestCpu::HleCallFrame hleFrame{};
+     hleFrame.operation = frame->State.gregs[FEXCore::X86State::REG_RAX];
+-    CountHleCall(hleFrame.operation);
++    CountHleCall(hleFrame.operation, frame->State.gregs[FEXCore::X86State::REG_RSP]);
+     std::copy(std::begin(frame->State.gregs), std::end(frame->State.gregs), hleFrame.gpr.begin());
+     hleFrame.gpr[FEXCore::X86State::REG_RCX] = frame->State.gregs[FEXCore::X86State::REG_R10];
+     hleFrame.rsp = frame->State.gregs[FEXCore::X86State::REG_RSP];
