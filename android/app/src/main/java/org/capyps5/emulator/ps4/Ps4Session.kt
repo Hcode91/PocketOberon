@@ -229,17 +229,25 @@ class Ps4Session(
                     parts[0].trimEnd(':') to (parts[1].toLongOrNull() ?: 0L) else null
             }.toMap()
         }.getOrDefault(emptyMap())
-        fun children(pid: String): List<String> =
-            File("/proc/$pid/task").listFiles().orEmpty().flatMap { task ->
-                runCatching { File(task, "children").readText().trim().split(' ').filter { it.isNotEmpty() } }
-                    .getOrDefault(emptyList())
+        // /proc/<pid>/task/*/children needs CONFIG_PROC_CHILDREN, which Android kernels may not
+        // have; build the tree from each process's parent pid instead.
+        val myPid = android.os.Process.myPid().toString()
+        val parents = File("/proc").listFiles().orEmpty()
+            .filter { it.name.all(Char::isDigit) }
+            .mapNotNull { dir ->
+                runCatching {
+                    val stat = File(dir, "stat").readText()
+                    dir.name to stat.substring(stat.lastIndexOf(')') + 2).split(' ')[1]
+                }.getOrNull()
             }
         val descendants = mutableListOf<String>()
-        val pending = ArrayDeque(children("self"))
+        val pending = ArrayDeque(listOf(myPid))
         while (pending.isNotEmpty()) {
             val pid = pending.removeFirst()
-            descendants += pid
-            pending.addAll(children(pid))
+            parents.filter { it.second == pid }.forEach { (child, _) ->
+                descendants += child
+                pending.add(child)
+            }
         }
         val available = runCatching {
             File("/proc/meminfo").readLines().first { it.startsWith("MemAvailable:") }
@@ -249,8 +257,10 @@ class Ps4Session(
         val core = descendants.map { status(it) }
         fun mb(kb: Long) = kb / 1024
         return "available=${available}MB app=${mb(self["VmRSS"] ?: 0)}MB" +
-            " (anon ${mb(self["RssAnon"] ?: 0)} shmem ${mb(self["RssShmem"] ?: 0)})" +
-            " core=${mb(core.sumOf { it["VmRSS"] ?: 0 })}MB" +
+            " (anon ${mb(self["RssAnon"] ?: 0)} shmem ${mb(self["RssShmem"] ?: 0)}" +
+            " swap ${mb(self["VmSwap"] ?: 0)})" +
+            " core[${descendants.size}]" +
+            "=${mb(core.sumOf { it["VmRSS"] ?: 0 })}MB" +
             " (anon ${mb(core.sumOf { it["RssAnon"] ?: 0 })} file ${mb(core.sumOf { it["RssFile"] ?: 0 })}" +
             " shmem ${mb(core.sumOf { it["RssShmem"] ?: 0 })}) swap=${mb(core.sumOf { it["VmSwap"] ?: 0 })}MB"
     }
