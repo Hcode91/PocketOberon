@@ -1,0 +1,139 @@
+diff --git a/src/core/fex/fex_guest_engine.cpp b/src/core/fex/fex_guest_engine.cpp
+index 2271f97c..bf3e47f1 100644
+--- a/src/core/fex/fex_guest_engine.cpp
++++ b/src/core/fex/fex_guest_engine.cpp
+@@ -555,6 +555,10 @@ public:
+     std::copy(std::begin(state.gregs), std::begin(state.gregs) + 16, saved_gprs.begin());
+     const uint64_t saved_rip = state.rip;
+     const uint64_t saved_rsp = state.gregs[REG_RSP];
++    // The handler clobbers vector registers too. At an HLE boundary xmm0 can hold the HLE's
++    // floating-point result (or arguments, at entry), so they have to survive the handler.
++    decltype(state.xmm) saved_xmm;
++    std::memcpy(&saved_xmm, &state.xmm, sizeof(saved_xmm));
+     if (!looks_guest(work_rsp)) {
+       std::fprintf(stderr,
+                    "BACHATA_FEX_SIGNAL flush abort: no guest stack frame_rsp=%#lx\n",
+@@ -568,9 +572,17 @@ public:
+ 
+     // Zero guest GPRs for soft handler: frame may contain host SRA garbage that
+     // looks like pointers (null+0xf8 SEGV). Keep FS/GS as-is for TLS.
++    // Flushes only happen at HLE boundaries, where CurrentFrame holds the real guest registers.
++    // Keep the callee-saved ones: a real signal handler starts with the interrupted thread's
++    // values in them, and Unity's (Boehm) GC suspend handler relies on that to scan pointers the
++    // thread holds only in registers. Zeroing them let the GC free objects still in use.
++    constexpr std::array kCalleeSaved {REG_RBX, REG_RBP, REG_R12, REG_R13, REG_R14, REG_R15};
+     for (size_t i = 0; i < 16; ++i) {
+       state.gregs[i] = 0;
+     }
++    for (const auto reg : kCalleeSaved) {
++      state.gregs[reg] = saved_gprs[reg];
++    }
+     state.gregs[REG_RSP] = work_rsp;
+ 
+     // PS4Util soft-handler pattern (Galak-Z):
+@@ -591,7 +603,22 @@ public:
+       auto& mc = uctx->uc_mcontext;
+       // Stack for the real handler (read at uctx+0xf8).
+       mc.mc_rsp = work_rsp;
+-      mc.mc_rbp = work_rsp;
++      // The interrupted registers, as the kernel would record them.
++      mc.mc_rax = saved_gprs[REG_RAX];
++      mc.mc_rbx = saved_gprs[REG_RBX];
++      mc.mc_rcx = saved_gprs[REG_RCX];
++      mc.mc_rdx = saved_gprs[REG_RDX];
++      mc.mc_rsi = saved_gprs[REG_RSI];
++      mc.mc_rdi = saved_gprs[REG_RDI];
++      mc.mc_rbp = saved_gprs[REG_RBP];
++      mc.mc_r8 = saved_gprs[REG_R8];
++      mc.mc_r9 = saved_gprs[REG_R9];
++      mc.mc_r10 = saved_gprs[REG_R10];
++      mc.mc_r11 = saved_gprs[REG_R11];
++      mc.mc_r12 = saved_gprs[REG_R12];
++      mc.mc_r13 = saved_gprs[REG_R13];
++      mc.mc_r14 = saved_gprs[REG_R14];
++      mc.mc_r15 = saved_gprs[REG_R15];
+       if (looks_guest(saved_rip)) {
+         mc.mc_rip = saved_rip;
+       } else {
+@@ -685,6 +712,7 @@ public:
+ 
+     // Restore interrupted frame for resume (HLE or JIT trampoline).
+     std::copy(saved_gprs.begin(), saved_gprs.end(), std::begin(state.gregs));
++    std::memcpy(&state.xmm, &saved_xmm, sizeof(saved_xmm));
+     state.rip = saved_rip;
+     state.gregs[REG_RSP] = saved_rsp;
+     PendingOrbisSignal.Flushing = false;
+diff --git a/src/core/signals.cpp b/src/core/signals.cpp
+index 7d142597..816a2494 100644
+--- a/src/core/signals.cpp
++++ b/src/core/signals.cpp
+@@ -18,6 +18,10 @@
+ static constexpr DWORD MS_VC_EXCEPTION = 0x406D1388;
+ #else
+ #include <csignal>
++#include <sys/uio.h>
++#include <unistd.h>
++#include "common/singleton.h"
++#include "core/linker.h"
+ #include <pthread.h>
+ #ifdef ARCH_X86_64
+ #include <Zydis/Formatter.h>
+@@ -100,6 +104,48 @@ static std::string DisassembleInstruction(void* code_address) {
+     return buffer;
+ }
+ 
++#if defined(SHADPS4_ENABLE_FEX_GUEST_CPU) && defined(__aarch64__)
++// Logs the host registers and the guest stack at an unhandled fault in FEX JIT code, with every
++// stack word that points into a loaded module shown as module+offset (a rough guest backtrace).
++// Inside JIT code FEX keeps the guest RSP in x8.
++static void DumpFexGuestFault(void* raw_context) {
++    const auto& mc = reinterpret_cast<const ucontext_t*>(raw_context)->uc_mcontext;
++    for (int i = 0; i < 31; i += 4) {
++        LOG_CRITICAL(Debug, "host x{}..: {:#x} {:#x} {:#x} {:#x}", i, mc.regs[i],
++                     i + 1 < 31 ? mc.regs[i + 1] : 0, i + 2 < 31 ? mc.regs[i + 2] : 0,
++                     i + 3 < 31 ? mc.regs[i + 3] : 0);
++    }
++    auto* linker = Common::Singleton<::Core::Linker>::Instance();
++    const auto describe = [&](u64 value) -> std::string {
++        if (auto* module = linker->FindByAddress(value)) {
++            return fmt::format(" ({}+{:#x})", module->name, value - module->GetBaseAddress());
++        }
++        return {};
++    };
++    for (int r = 0; r < 31; ++r) {
++        const auto text = describe(mc.regs[r]);
++        if (!text.empty()) {
++            LOG_CRITICAL(Debug, "host x{} = {:#x}{}", r, mc.regs[r], text);
++        }
++    }
++    const u64 guest_rsp = mc.regs[8];
++    std::array<u64, 256> words{};
++    const iovec local{words.data(), sizeof(words)};
++    const iovec remote{reinterpret_cast<void*>(guest_rsp), sizeof(words)};
++    const auto read = process_vm_readv(getpid(), &local, 1, &remote, 1, 0);
++    if (read <= 0) {
++        LOG_CRITICAL(Debug, "guest stack at {:#x} unreadable", guest_rsp);
++        return;
++    }
++    for (size_t i = 0; i < static_cast<size_t>(read) / sizeof(u64); ++i) {
++        const auto text = describe(words[i]);
++        if (!text.empty()) {
++            LOG_CRITICAL(Debug, "guest stack [rsp+{:#x}] = {:#x}{}", i * 8, words[i], text);
++        }
++    }
++}
++#endif
++
+ void SignalHandler(int sig, siginfo_t* info, void* raw_context) {
+     Common::ReportCrash(raw_context, sig, info);
+     const auto* signals = Signals::Instance();
+@@ -130,6 +176,9 @@ void SignalHandler(int sig, siginfo_t* info, void* raw_context) {
+                 LOG_CRITICAL(Debug, "FEX guest state at fault: rip={:#x} rax={:#x}", guest_rip,
+                              guest_rax);
+             }
++#if defined(__aarch64__)
++            DumpFexGuestFault(raw_context);
++#endif
+ #endif
+             UNREACHABLE_MSG("Unhandled access violation at code address {}: {} address {}",
+                             fmt::ptr(code_address), is_write ? "Write to" : "Read from",
