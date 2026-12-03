@@ -1,0 +1,47 @@
+diff --git a/src/core/libraries/kernel/threads/pthread_attr.cpp b/src/core/libraries/kernel/threads/pthread_attr.cpp
+index eb1bca3e..93926f34 100644
+--- a/src/core/libraries/kernel/threads/pthread_attr.cpp
++++ b/src/core/libraries/kernel/threads/pthread_attr.cpp
+@@ -1,6 +1,7 @@
+ // SPDX-FileCopyrightText: Copyright 2025-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#include "common/logging/log.h"
+ #include "core/libraries/kernel/kernel.h"
+ #include "core/libraries/kernel/posix_error.h"
+ #include "core/libraries/kernel/threads/pthread.h"
+@@ -261,6 +262,9 @@ int PS4_SYSV_ABI posix_pthread_attr_get_np(PthreadT pthread, PthreadAttrT* dstat
+     }
+     pthread->lock.unlock();
+     memcpy(dst, &attr, sizeof(PthreadAttr));
++    LOG_INFO(Kernel_Pthread, "attr_get_np: thread '{}' stack={} size={:#x} (top {:#x})",
++             pthread->name, fmt::ptr(attr.stackaddr_attr), attr.stacksize_attr,
++             reinterpret_cast<uintptr_t>(attr.stackaddr_attr) + attr.stacksize_attr);
+     return ret;
+ }
+ 
+diff --git a/src/core/signals.cpp b/src/core/signals.cpp
+index 816a2494..3730dc90 100644
+--- a/src/core/signals.cpp
++++ b/src/core/signals.cpp
+@@ -128,6 +128,20 @@ static void DumpFexGuestFault(void* raw_context) {
+             LOG_CRITICAL(Debug, "host x{} = {:#x}{}", r, mc.regs[r], text);
+         }
+     }
++    // Memory around every register that holds a guest address (the guest's data structures).
++    for (int r = 4; r < 20; ++r) {
++        const u64 addr = mc.regs[r];
++        if (addr < 0x100000000ULL || addr >= 0x900000000ULL) {
++            continue;
++        }
++        std::array<u64, 6> around{};
++        const iovec l{around.data(), sizeof(around)};
++        const iovec rm{reinterpret_cast<void*>(addr - 0x10), sizeof(around)};
++        if (process_vm_readv(getpid(), &l, 1, &rm, 1, 0) == sizeof(around)) {
++            LOG_CRITICAL(Debug, "mem x{} [{:#x}-0x10]: {:#x} {:#x} | {:#x} {:#x} {:#x} {:#x}", r, addr,
++                         around[0], around[1], around[2], around[3], around[4], around[5]);
++        }
++    }
+     const u64 guest_rsp = mc.regs[8];
+     std::array<u64, 256> words{};
+     const iovec local{words.data(), sizeof(words)};
