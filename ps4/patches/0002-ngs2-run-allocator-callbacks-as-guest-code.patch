@@ -1,0 +1,49 @@
+diff --git a/src/core/libraries/ngs2/ngs2.cpp b/src/core/libraries/ngs2/ngs2.cpp
+index 97d19c35..8934ce69 100644
+--- a/src/core/libraries/ngs2/ngs2.cpp
++++ b/src/core/libraries/ngs2/ngs2.cpp
+@@ -11,11 +11,28 @@
+ #include "core/libraries/ngs2/ngs2_impl.h"
+ #include "core/libraries/ngs2/ngs2_pan.h"
+ #include "core/libraries/ngs2/ngs2_report.h"
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++#include "core/guest_cpu/guest_callback.h"
++#endif
+ 
+ namespace Libraries::Ngs2 {
+ 
+ // Ngs2
+ 
++// The allocator callbacks are game (x86-64) code: under FEX they must run through the guest
++// CPU, not be called as host functions.
++template <typename Handler>
++static s32 CallBufferHandler(Handler handler, OrbisNgs2ContextBufferInfo* info,
++                             const char* label) {
++#ifdef SHADPS4_ENABLE_FEX_GUEST_CPU
++    if (Core::GuestCpu::IsGuestFunctionAddress(reinterpret_cast<const void*>(handler))) {
++        return static_cast<s32>(Core::GuestCpu::RunGuestFunctionOrAbort(
++            reinterpret_cast<const void*>(handler), label, info));
++    }
++#endif
++    return handler(info);
++}
++
+ s32 PS4_SYSV_ABI sceNgs2CalcWaveformBlock(const OrbisNgs2WaveformFormat* format, u32 samplePos,
+                                           u32 numSamples, OrbisNgs2WaveformBlock* outBlock) {
+     LOG_ERROR(Lib_Ngs2, "samplePos = {}, numSamples = {}", samplePos, numSamples);
+@@ -160,13 +177,13 @@ s32 PS4_SYSV_ABI sceNgs2SystemCreateWithAllocator(const OrbisNgs2SystemOption* o
+             result = SystemSetup(option, &bufferInfo, 0, 0);
+             if (result >= 0) {
+                 uintptr_t sysUserData = allocator->userData;
+-                result = hostAlloc(&bufferInfo);
++                result = CallBufferHandler(hostAlloc, &bufferInfo, "ngs2 buffer alloc");
+                 if (result >= 0) {
+                     OrbisNgs2Handle* handleCopy = outHandle;
+                     result = SystemSetup(option, &bufferInfo, hostFree, handleCopy);
+                     if (result < 0) {
+                         if (hostFree) {
+-                            hostFree(&bufferInfo);
++                            CallBufferHandler(hostFree, &bufferInfo, "ngs2 buffer free");
+                         }
+                     }
+                 }
