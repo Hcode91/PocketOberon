@@ -141,48 +141,49 @@ class Ps4Session(
         val libPath = "${host.path}:${File(host, "lib").path}"
         val loader = File(context.applicationInfo.nativeLibraryDir, Ps4Runtime.LOADER_LIBRARY)
         val home = File(storageRoot, "home").apply { mkdirs() }
-        val data = File(storageRoot, "data").apply { mkdirs() }
         val tmp = File(context.cacheDir, "ps4tmp").apply { mkdirs() }
 
-        val command = listOf(
-            loader.path,
-            "--library-path", libPath,
-            File(host, "shadps4-arm64-fex").path,
-            "-g", ebootPath,
-            "--bachata-socket", controlPath,
-            "--bachata-storage-root", storageRoot.path,
-        )
+        writeShadConfig(home)
+        val gameDir = File(ebootPath).parentFile
+        val command = buildList {
+            add(loader.path)
+            add("--library-path"); add(libPath)
+            add(File(host, "shadps4-arm64-fex").path)
+            add("-g"); add(ebootPath)
+            // Same as BachataS4: the game folder doubles as the per-game override root.
+            if (gameDir != null && gameDir.isDirectory) { add("--override-root"); add(gameDir.path) }
+            add("--bachata-socket"); add(controlPath)
+            add("--bachata-storage-root"); add(storageRoot.path)
+        }
         val builder = ProcessBuilder(command)
-            .directory(home)
+            .directory(runtimeRoot)
             .redirectErrorStream(true)
         builder.environment().apply {
+            // Like BachataS4, start from an empty environment: nothing from the Android app
+            // process (LD_PRELOAD, BOOTCLASSPATH, ...) leaks into the Linux runtime.
+            clear()
             put("HOME", home.path)
-            put("XDG_DATA_HOME", data.path)
-            put("XDG_CONFIG_HOME", File(home, ".config").path)
-            put("XDG_CACHE_HOME", File(home, ".cache").path)
-            put("XDG_RUNTIME_DIR", tmp.path)
+            put("XDG_CACHE_HOME", File(context.cacheDir, "ps4xdg").apply { mkdirs() }.path)
             put("TMPDIR", tmp.path)
+            put("XDG_RUNTIME_DIR", tmp.path)
             put("LD_LIBRARY_PATH", libPath)
             put("DISPLAY", ":0")
             put("SDL_VIDEODRIVER", "x11")
+            put("SDL_VULKAN_LIBRARY", File(host, "libvulkan.so.1").path)
             put("VK_ICD_FILENAMES", File(host, "vulkan/icd.d/vortek.json").path)
-            put("VK_DRIVER_FILES", File(host, "vulkan/icd.d/vortek.json").path)
             put("BACHATA_VORTEK_SOCKET", vortekPath)
             // Our Vortek server is Winlator's, without Bachata's version handshake.
             put("BACHATA_VORTEK_HANDSHAKE", "0")
             put("BACHATA_ALSA_SOCKET", alsaPath)
             put("ANDROID_SYSVSHM_SERVER", shmPath)
-            put("SSL_CERT_FILE", File(runtimeRoot, "etc/ssl/certs/ca-certificates.crt").path)
             val xkb = File(runtimeRoot, "usr/share/X11/xkb")
             if (xkb.isDirectory) put("XKB_CONFIG_ROOT", xkb.path)
-            // glibc registers rseq for every thread at start-up; Android's app seccomp
-            // filter can reject it, which kills the core before it prints anything
-            // (exit 159 = SIGSYS). The emulator doesn't need rseq.
+            // glibc registers rseq for every thread at start-up and Android's app seccomp
+            // filter rejects it (exit 159 = SIGSYS). BachataS4 sets the same.
             put("GLIBC_TUNABLES", "glibc.pthread.rseq=0")
-            // Library-loading trace on stderr, so a crash before shadPS4's own logging
-            // still shows in the log how far start-up got.
-            put("LD_DEBUG", "libs")
-            remove("LD_PRELOAD")
+            // Crash diagnostics BachataS4 turns on: blocked system calls and registers.
+            put("BACHATA_FEX_TRACE_SIGSYS", "1")
+            put("BACHATA_CRASH_REGISTERS", "1")
         }
         logFile.parentFile?.mkdirs()
         val proc = builder.start()
@@ -201,6 +202,30 @@ class Ps4Session(
             setState(State.Stopped)
             listener?.onExited(code)
         }
+    }
+
+    /**
+     * shadPS4 settings BachataS4 applies on Android (its ShadPs4ConfigManager): pipeline
+     * cache on, synchronous logging off, no validation layer, retail (not dev kit) mode.
+     * Other keys in an existing config are kept.
+     */
+    private fun writeShadConfig(home: File) {
+        runCatching {
+            val file = File(home, ".local/share/shadPS4/config.json")
+            file.parentFile?.mkdirs()
+            val root = if (file.isFile) org.json.JSONObject(file.readText()) else org.json.JSONObject()
+            fun section(name: String) = root.optJSONObject(name) ?: org.json.JSONObject().also { root.put(name, it) }
+            section("General").put("dev_kit_mode", false)
+            section("Log").put("sync", false)
+            section("Vulkan").apply {
+                put("pipeline_cache_enabled", true)
+                put("pipeline_cache_archived", false)
+                put("vkvalidation_core_enabled", false)
+            }
+            val tmp = File(file.parentFile, "config.json.tmp")
+            tmp.writeText(root.toString(2))
+            if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        }.onFailure { Log.w(TAG, "could not write shadPS4 config", it) }
     }
 
     private fun acceptControl() {
