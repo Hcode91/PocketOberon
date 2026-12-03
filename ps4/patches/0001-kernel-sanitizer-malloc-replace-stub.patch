@@ -1,0 +1,27 @@
+diff --git a/src/core/libraries/kernel/kernel.cpp b/src/core/libraries/kernel/kernel.cpp
+index e819b8fe..5419e051 100644
+--- a/src/core/libraries/kernel/kernel.cpp
++++ b/src/core/libraries/kernel/kernel.cpp
+@@ -260,6 +260,13 @@ void* PS4_SYSV_ABI sceKernelGetSanitizerNewReplaceExternal() {
+     return nullptr;
+ }
+ 
++// Same as above for the malloc replacement hook (libc.prx asks for it while starting;
++// R-GEAR CUSA34113 dereferenced the ENOSYS fallback and crashed).
++void* PS4_SYSV_ABI sceKernelGetSanitizerMallocReplaceExternal() {
++    LOG_TRACE(Kernel, "(STUBBED) sanitizer disabled, returning nullptr");
++    return nullptr;
++}
++
+ s32 PS4_SYSV_ABI sceKernelGetAllowedSdkVersionOnSystem(s32* ver) {
+     if (ver == nullptr) {
+         return ORBIS_KERNEL_ERROR_EINVAL;
+@@ -563,6 +570,8 @@ void RegisterLib(Core::Loader::SymbolsResolver* sym) {
+     LIB_FUNCTION("WhCc1w3EhSI", "libkernel", 1, "libkernel", _sceKernelSetThreadAtexitReport);
+     LIB_FUNCTION("bnZxYgAFeA0", "libkernel", 1, "libkernel",
+                  sceKernelGetSanitizerNewReplaceExternal);
++    LIB_FUNCTION("py6L8jiVAN8", "libkernel", 1, "libkernel",
++                 sceKernelGetSanitizerMallocReplaceExternal);
+ }
+ 
+ } // namespace Libraries::Kernel
