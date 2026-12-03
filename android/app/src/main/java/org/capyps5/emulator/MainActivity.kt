@@ -95,6 +95,8 @@ class MainActivity : CapyActivity() {
             runCatching { libraryDir.mkdirs() }
         }
 
+        if (savedInstanceState == null) logRecentExits()
+
         val versionText = Updater.versionText(this)
         val installed = Updater.installedVersion(this)
         if (savedInstanceState == null) {
@@ -339,6 +341,41 @@ class MainActivity : CapyActivity() {
         settings.libraryPaths.flatMap { GameItem.scan(File(it)) }
             .distinctBy { it.elfPath }
             .sortedBy { it.titleName.lowercase() }
+
+    /**
+     * Logs why this app's processes last ended, as Android recorded it (low memory, crash, killed
+     * by the system...). A PS4 game that vanishes without a message ends its process this way, and
+     * "Save log" then includes the reason.
+     */
+    private fun logRecentExits() = runCatching {
+        val am = getSystemService(android.app.ActivityManager::class.java) ?: return@runCatching
+        val reasons = mapOf(
+            android.app.ApplicationExitInfo.REASON_ANR to "ANR",
+            android.app.ApplicationExitInfo.REASON_CRASH to "crash",
+            android.app.ApplicationExitInfo.REASON_CRASH_NATIVE to "native crash",
+            android.app.ApplicationExitInfo.REASON_DEPENDENCY_DIED to "dependency died",
+            android.app.ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to "excessive resource use",
+            android.app.ApplicationExitInfo.REASON_EXIT_SELF to "exited itself",
+            android.app.ApplicationExitInfo.REASON_FREEZER to "freezer",
+            android.app.ApplicationExitInfo.REASON_INITIALIZATION_FAILURE to "initialization failure",
+            android.app.ApplicationExitInfo.REASON_LOW_MEMORY to "low memory",
+            android.app.ApplicationExitInfo.REASON_OTHER to "other",
+            android.app.ApplicationExitInfo.REASON_PERMISSION_CHANGE to "permission change",
+            android.app.ApplicationExitInfo.REASON_SIGNALED to "signaled",
+            android.app.ApplicationExitInfo.REASON_USER_REQUESTED to "user requested",
+            android.app.ApplicationExitInfo.REASON_USER_STOPPED to "user stopped",
+        )
+        val stamp = SimpleDateFormat("HH:mm:ss", Locale.US)
+        for (info in am.getHistoricalProcessExitReasons(packageName, 0, 6)) {
+            android.util.Log.i(
+                "PocketOberon-Exit",
+                "${stamp.format(Date(info.timestamp))} ${info.processName} pid=${info.pid}: " +
+                    "${reasons[info.reason] ?: "reason ${info.reason}"} status=${info.status} " +
+                    "importance=${info.importance} pss=${info.pss / 1024}MB rss=${info.rss / 1024}MB " +
+                    "description=${info.description}",
+            )
+        }
+    }
 
     /**
      * Writes this app's recent log (both processes share the app's UID, so the game's lines are
