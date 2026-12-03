@@ -1,5 +1,5 @@
 diff --git a/src/core/libraries/kernel/time.cpp b/src/core/libraries/kernel/time.cpp
-index cf120d63..ea3bef19 100644
+index cf120d63..d21ed5f9 100644
 --- a/src/core/libraries/kernel/time.cpp
 +++ b/src/core/libraries/kernel/time.cpp
 @@ -1,6 +1,7 @@
@@ -45,34 +45,13 @@ index cf120d63..ea3bef19 100644
  namespace Libraries::Kernel {
  
  static u64 initial_ptc;
-@@ -458,19 +487,36 @@ s32 PS4_SYSV_ABI sceKernelGettimezone(OrbisKernelTimezone* tz) {
+@@ -457,20 +486,52 @@ s32 PS4_SYSV_ABI sceKernelGettimezone(OrbisKernelTimezone* tz) {
+ }
  
  s32 PS4_SYSV_ABI sceKernelConvertLocaltimeToUtc(time_t param_1, int64_t param_2, time_t* seconds,
-                                                 OrbisKernelTimezone* timezone, s32* dst_seconds) {
+-                                                OrbisKernelTimezone* timezone, s32* dst_seconds) {
 -    LOG_INFO(Kernel, "called");
-+    LOG_TRACE(Kernel, "called");
-+#ifdef _WIN32
-+    OrbisKernelTimezone local_tz{};
-+    OrbisKernelTimezone* tz = timezone ? timezone : &local_tz;
-+    sceKernelGettimezone(tz);
-+    param_1 += tz->tz_minuteswest * 60;
-+    if (seconds) {
-+        *seconds = param_1;
-+    }
-+    if (dst_seconds) {
-+        *dst_seconds = tz->tz_dsttime ? 3600 : 0;
-+    }
-+#else
-+    // Exact inverse of sceKernelConvertUtcToLocaltime for the same zone rules. The timezone output
-+    // is optional (libc's mktime passes nullptr). Before, this used gettimeofday's zone and turned
-+    // its "zone has DST rules" flag into a DST offset, so mktime and localtime disagreed and Unity's
-+    // time zone scan (which walks back hour by hour until they agree) looped forever.
-+    const ZoneAt guess = ZoneInfoAt(param_1);
-+    const ZoneAt at = ZoneInfoAt(param_1 - guess.offset);
-+    if (seconds) {
-+        *seconds = param_1 - at.offset;
-+    }
-     if (timezone) {
+-    if (timezone) {
 -        sceKernelGettimezone(timezone);
 -        param_1 -= (timezone->tz_minuteswest + timezone->tz_dsttime) * 60;
 -        if (seconds) {
@@ -80,20 +59,58 @@ index cf120d63..ea3bef19 100644
 -        }
 -        if (dst_seconds) {
 -            *dst_seconds = timezone->tz_dsttime * 60;
--        }
--    } else {
--        return ORBIS_KERNEL_ERROR_EINVAL;
-+        timezone->tz_minuteswest = static_cast<int>(-(at.offset - at.save) / 60);
-+        timezone->tz_dsttime = at.save != 0 ? 1 : 0;
++                                                OrbisTimesec* st, s32* dst_seconds) {
++    // The fourth argument is an OrbisTimesec like sceKernelConvertUtcToLocaltime's, not a timezone:
++    // the game's libc.prx (mktime) compares st->west_sec with the one localtime returns, uses
++    // st->dst_sec as the DST flag, and strftime's %z prints west_sec (+ dst_seconds) as the
++    // offset east of UTC. *dst_seconds is the zone's DST shift, which mktime applies when tm_isdst
++    // disagrees with the date. Filling it as a {minuteswest, dsttime} pair left west_sec/dst_sec as
++    // stack garbage, so mktime and localtime never agreed and Unity's time zone scan never ended.
++    LOG_TRACE(Kernel, "called");
++#ifdef _WIN32
++    OrbisKernelTimezone tz{};
++    sceKernelGettimezone(&tz);
++    const s64 dst = tz.tz_dsttime ? 3600 : 0;
++    const s64 offset = -static_cast<s64>(tz.tz_minuteswest) * 60;
++    if (seconds) {
++        *seconds = param_1 - offset - dst;
++    }
++    if (st) {
++        st->t = param_1 - offset - dst;
++        st->west_sec = static_cast<u32>(offset);
++        st->dst_sec = static_cast<u32>(dst);
 +    }
 +    if (dst_seconds) {
-+        *dst_seconds = static_cast<s32>(at.save);
++        *dst_seconds = static_cast<s32>(dst ? dst : 3600);
++    }
++#else
++    // Exact inverse of sceKernelConvertUtcToLocaltime for the same zone rules.
++    const ZoneAt guess = ZoneInfoAt(param_1);
++    const ZoneAt at = ZoneInfoAt(param_1 - guess.offset);
++    const s64 utc = param_1 - at.offset;
++    if (seconds) {
++        *seconds = utc;
++    }
++    if (st) {
++        st->t = utc;
++        st->west_sec = static_cast<u32>(at.offset - at.save);
++        st->dst_sec = static_cast<u32>(at.save);
++    }
++    if (dst_seconds) {
++        // The zone's DST shift even outside summer (mktime with tm_isdst=1 in winter moves by it).
++        s64 shift = at.save;
++        if (shift == 0) {
++            shift = ZoneInfoAt(utc + 182 * 86400).save;
+         }
+-    } else {
+-        return ORBIS_KERNEL_ERROR_EINVAL;
++        *dst_seconds = static_cast<s32>(shift);
      }
 +#endif
      return ORBIS_OK;
  }
  
-@@ -503,24 +549,18 @@ s32 PS4_SYSV_ABI sceKernelConvertUtcToLocaltime(time_t time, time_t* local_time,
+@@ -503,24 +564,18 @@ s32 PS4_SYSV_ABI sceKernelConvertUtcToLocaltime(time_t time, time_t* local_time,
          *dst_sec = res == TIME_ZONE_ID_DAYLIGHT ? -_dstbias : 0;
      }
  #else
@@ -124,3 +141,40 @@ index cf120d63..ea3bef19 100644
      }
  #endif // _WIN32
  
+diff --git a/src/core/libraries/kernel/time.h b/src/core/libraries/kernel/time.h
+index d876fe7b..b8b8e278 100644
+--- a/src/core/libraries/kernel/time.h
++++ b/src/core/libraries/kernel/time.h
+@@ -78,7 +78,7 @@ u64 PS4_SYSV_ABI sceKernelReadTsc();
+ s32 PS4_SYSV_ABI sceKernelClockGettime(u32 clock_id, OrbisKernelTimespec* tp);
+ s32 PS4_SYSV_ABI sceKernelGettimezone(OrbisKernelTimezone* tz);
+ s32 PS4_SYSV_ABI sceKernelConvertLocaltimeToUtc(time_t param_1, int64_t param_2, time_t* seconds,
+-                                                OrbisKernelTimezone* timezone, s32* dst_seconds);
++                                                OrbisTimesec* st, s32* dst_seconds);
+ 
+ s32 PS4_SYSV_ABI sceKernelConvertUtcToLocaltime(time_t time, time_t* local_time, OrbisTimesec* st,
+                                                 u64* dst_sec);
+diff --git a/src/core/libraries/rtc/rtc.cpp b/src/core/libraries/rtc/rtc.cpp
+index ca63d2f4..ee562794 100644
+--- a/src/core/libraries/rtc/rtc.cpp
++++ b/src/core/libraries/rtc/rtc.cpp
+@@ -73,14 +73,15 @@ int PS4_SYSV_ABI sceRtcConvertLocalTimeToUtc(OrbisRtcTick* pTickLocal, OrbisRtcT
+         return ORBIS_RTC_ERROR_INVALID_POINTER;
+ 
+     time_t seconds;
+-    Kernel::OrbisKernelTimezone timezone;
++    Kernel::OrbisTimesec st{};
+ 
+     int convertValue = Kernel::sceKernelConvertLocaltimeToUtc(
+-        (pTickLocal->tick - UNIX_EPOCH_TICKS) / 1000000, 0xffffffff, &seconds, &timezone, 0);
++        (pTickLocal->tick - UNIX_EPOCH_TICKS) / 1000000, 0xffffffff, &seconds, &st, 0);
+ 
+     if (convertValue >= 0) {
+-        convertValue = sceRtcTickAddMinutes(
+-            pTickUtc, pTickLocal, -(((timezone.tz_dsttime * 60) - timezone.tz_minuteswest)));
++        // west_sec + dst_sec is the local offset east of UTC.
++        const s32 east = static_cast<s32>(st.west_sec) + static_cast<s32>(st.dst_sec);
++        convertValue = sceRtcTickAddMinutes(pTickUtc, pTickLocal, -(east / 60));
+     }
+ 
+     return convertValue;
