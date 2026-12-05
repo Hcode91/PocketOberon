@@ -38,37 +38,27 @@ index 0000000..61ce19a
 +   FEX_DEFAULT_VISIBILITY virtual void
 +   InvalidateThreadCachedCodeRange(FEXCore::Core::InternalThreadState* Thread, uint64_t Start, uint64_t Length) = 0;
 diff --git a/runtime/scripts/build-fexcore-smoke-aarch64.sh b/runtime/scripts/build-fexcore-smoke-aarch64.sh
-index c3901e9..d5aaee8 100755
+index c3901e9..7835ccb 100755
 --- a/runtime/scripts/build-fexcore-smoke-aarch64.sh
 +++ b/runtime/scripts/build-fexcore-smoke-aarch64.sh
-@@ -8,6 +8,9 @@ readonly FEX_SOURCE="${PROJECT_ROOT}/runtime/sources/fex"
+@@ -8,6 +8,10 @@ readonly FEX_SOURCE="${PROJECT_ROOT}/runtime/sources/fex"
  readonly BUILD_DIR="${PROJECT_ROOT}/runtime/build/fexcore-smoke-build"
  STAGE_DIR="${PROJECT_ROOT}/runtime/build/fexcore-smoke-stage"
  PATCH_PATH="${PROJECT_ROOT}/runtime/patches/fex-fexcore-only.patch"
-+# PocketOberon: lets ahead-of-time cache generation see how full FEX's code buffer is.
++# PocketOberon: lets ahead-of-time cache generation see how full FEX's code buffer is. It
++# changes FEXCore's public Context header, so unlike the patch above it stays applied: shadPS4
++# is compiled against these headers after this script.
 +AOT_PATCH_PATH="${PROJECT_ROOT}/runtime/patches/fex-pocketoberon-aot.patch"
-+AOT_PATCH_APPLIED=0
  SMOKE_SOURCE="${PROJECT_ROOT}/runtime/probes/fexcore-smoke.cpp"
  VERIFIER="${PROJECT_ROOT}/runtime/tests/verify-fexcore-smoke-build.mjs"
  GUEST_ENGINE_SOURCE="${PROJECT_ROOT}/src/core/fex/fex_guest_engine.cpp"
-@@ -21,6 +24,10 @@ PATCH_APPLIED=0
- 
- cleanup_patch() {
-   local status=$?
-+  if [[ ${AOT_PATCH_APPLIED} -eq 1 ]] && ! git -C "${FEX_SOURCE}" apply -R "${AOT_PATCH_PATH}"; then
-+    echo "failed to reverse PocketOberon FEXCore patch" >&2
-+    status=1
-+  fi
-   if [[ ${PATCH_APPLIED} -eq 1 ]] && ! git -C "${FEX_SOURCE}" apply -R "${PATCH_PATH}"; then
-     echo "failed to reverse temporary FEXCore build patch" >&2
-     if [[ ${status} -eq 0 ]]; then
-@@ -75,6 +82,9 @@ git -C "${FEX_SOURCE}" submodule foreach --quiet --recursive '
+@@ -75,6 +79,9 @@ git -C "${FEX_SOURCE}" submodule foreach --quiet --recursive '
  git -C "${FEX_SOURCE}" apply --check "${PATCH_PATH}"
  git -C "${FEX_SOURCE}" apply "${PATCH_PATH}"
  PATCH_APPLIED=1
-+git -C "${FEX_SOURCE}" apply --check "${AOT_PATCH_PATH}"
-+git -C "${FEX_SOURCE}" apply "${AOT_PATCH_PATH}"
-+AOT_PATCH_APPLIED=1
++if ! git -C "${FEX_SOURCE}" apply -R --check "${AOT_PATCH_PATH}" 2>/dev/null; then
++  git -C "${FEX_SOURCE}" apply "${AOT_PATCH_PATH}"
++fi
  
  cmake -S "${FEX_SOURCE}" -B "${BUILD_DIR}" -G Ninja \
    -DCMAKE_SYSTEM_NAME=Linux \
