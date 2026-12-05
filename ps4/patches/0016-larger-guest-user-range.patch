@@ -1,5 +1,5 @@
 diff --git a/src/core/address_space.cpp b/src/core/address_space.cpp
-index 5285f33..b5c56bb 100644
+index 5285f33..551e29f 100644
 --- a/src/core/address_space.cpp
 +++ b/src/core/address_space.cpp
 @@ -50,7 +50,11 @@ constexpr VAddr USER_MIN = 0x1000000000ULL;
@@ -7,11 +7,49 @@ index 5285f33..b5c56bb 100644
  // Android devices commonly expose a 39-bit userspace. Keep the managed guest range below
  // native mappings near the top of that space; compact titles use addresses inside this range.
 -constexpr VAddr USER_MAX = 0x3FFFFFFFFFULL;
-+// PocketOberon: up to 0x5FFFFFFFFF rather than 0x3FFFFFFFFF. Some games map memory at fixed
-+// addresses from 0x4000000000 (CUSA53327 asks for 0x4000000000 with Fixed | NoOverwrite), and
-+// the top quarter of the 39-bit space is still left for the host. Host mappings already inside
-+// the range are taken out of the usable regions below.
-+constexpr VAddr USER_MAX = 0x5FFFFFFFFFULL;
++// PocketOberon: up to 0x77FFFFFFFF rather than 0x3FFFFFFFFF. Some games map memory at fixed
++// addresses high up (CUSA53327 asks for 0x4000000000 and then 0x6000000000 with
++// Fixed | NoOverwrite). The top 32 GB of the 39-bit space stay free for the host, and host
++// mappings already inside the range are taken out of the usable regions below.
++constexpr VAddr USER_MAX = 0x77FFFFFFFFULL;
  #elif defined(__linux__)
  // Linux maps the shadPS4 executable around here, so limit the user maximum
  constexpr VAddr USER_MAX = 0x54FFFFFFFFFFULL;
+diff --git a/src/core/memory.cpp b/src/core/memory.cpp
+index 7e17cdc..0cfb387 100644
+--- a/src/core/memory.cpp
++++ b/src/core/memory.cpp
+@@ -552,8 +552,14 @@ s32 MemoryManager::MapMemory(void** out_addr, VAddr virtual_addr, u64 size, Memo
+ 
+     if (True(flags & MemoryMapFlags::Fixed) && True(flags & MemoryMapFlags::NoOverwrite)) {
+         // Perform necessary error checking for Fixed & NoOverwrite case
+-        ASSERT_MSG(IsValidMapping(virtual_addr, size), "Attempted to access invalid address {:#x}",
+-                   virtual_addr);
++        // PocketOberon: a fixed address beyond what this phone's address space can hold is
++        // reported to the game as unavailable (as for an address in use) instead of stopping
++        // the emulator, so games that probe for free address ranges can try another one.
++        if (!IsValidMapping(virtual_addr, size)) {
++            LOG_ERROR(Kernel_Vmm, "Fixed mapping at {:#x} ({:#x} bytes) is outside the guest range",
++                      virtual_addr, size);
++            return ORBIS_KERNEL_ERROR_ENOMEM;
++        }
+         auto vma = FindVMA(virtual_addr)->second;
+         auto remaining_size = vma.base + vma.size - virtual_addr;
+         if (!vma.IsFree() || remaining_size < size) {
+@@ -729,8 +735,14 @@ s32 MemoryManager::MapFile(void** out_addr, VAddr virtual_addr, u64 size, Memory
+     }
+ 
+     if (True(flags & MemoryMapFlags::Fixed) && True(flags & MemoryMapFlags::NoOverwrite)) {
+-        ASSERT_MSG(IsValidMapping(virtual_addr, size), "Attempted to access invalid address {:#x}",
+-                   virtual_addr);
++        // PocketOberon: a fixed address beyond what this phone's address space can hold is
++        // reported to the game as unavailable (as for an address in use) instead of stopping
++        // the emulator, so games that probe for free address ranges can try another one.
++        if (!IsValidMapping(virtual_addr, size)) {
++            LOG_ERROR(Kernel_Vmm, "Fixed mapping at {:#x} ({:#x} bytes) is outside the guest range",
++                      virtual_addr, size);
++            return ORBIS_KERNEL_ERROR_ENOMEM;
++        }
+         auto vma = FindVMA(virtual_addr)->second;
+ 
+         auto remaining_size = vma.base + vma.size - virtual_addr;
