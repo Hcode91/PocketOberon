@@ -254,4 +254,12 @@
     <string name="pkg_cancelled">Instalación cancelada. La carpeta a medio descomprimir sigue en tu biblioteca; bórrala o instala de nuevo.</string>
     <string name="pkg_cannot_open">No se pudo abrir el archivo.</string>
     <string name="pkg_no_space">No hay espacio suficiente: el PKG ocupa %1$s y solo hay %2$s libres.</string>
+    <string name="ps4_aot_translate">Traducir por adelantado</string>
+    <string name="ps4_aot_translate_desc">Convierte una vez el código de PS4 del juego en código ARM para este teléfono, en el propio teléfono, para no tener que traducirlo mientras juegas. Vuelve a ejecutarlo después de jugar para cubrir más partes del juego.</string>
+    <string name="ps4_aot_delete">Borrar código traducido</string>
+    <string name="ps4_aot_delete_desc">Elimina el código traducido por adelantado de este juego y el registro de lo que aún falta por traducir.</string>
+    <string name="ps4_aot_deleted">Código traducido borrado.</string>
+    <string name="ps4_aot_starting">Traduciendo %1$s por adelantado…</string>
+    <string name="ps4_aot_progress">Traduciendo %1$s por adelantado… %2$d%%</string>
+    <string name="ps4_aot_done">Traducción terminada. El juego usará el código traducido cuando lo juegues.</string>
 </resources>

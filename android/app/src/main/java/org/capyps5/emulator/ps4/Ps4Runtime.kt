@@ -20,6 +20,23 @@ object Ps4Runtime {
 
     fun root(context: Context) = File(context.filesDir, "ps4/runtime")
 
+    /**
+     * Ahead-of-time translated code (FEX code caches) for one game, built on the phone from the
+     * player's own files. It only matches the core it was made with, so it lives under the
+     * runtime version, and folders from older runtimes are removed.
+     */
+    fun aotDir(context: Context, titleId: String): File {
+        val all = File(context.filesDir, "ps4/aot")
+        val version = runCatching { bundledVersion(context) }.getOrDefault("unknown")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        all.listFiles()?.filter { it.name != version }?.forEach { it.deleteRecursively() }
+        return File(File(all, version), titleId.ifBlank { "game" }.replace(Regex("[^A-Za-z0-9._-]"), "_"))
+    }
+
+    /** True when the game has translated code to use. */
+    fun hasAotCode(context: Context, titleId: String): Boolean =
+        aotDir(context, titleId).listFiles()?.any { it.name.endsWith(".fxc") } == true
+
     /** True when this APK was built with the PS4 core bundled. */
     fun isBundled(context: Context): Boolean =
         File(context.applicationInfo.nativeLibraryDir, LOADER_LIBRARY).exists() &&

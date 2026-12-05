@@ -495,6 +495,26 @@ private fun GameOptionsPanel(
             if (Trophies.hasTrophies(game.directoryPath)) {
                 SettingItem(context.getString(R.string.trophies), context.getString(R.string.trophies_desc), onConfirm = onTrophies)
             } else null,
+            if (game.isPs4 && settings.ps4ShadCore && org.capyps5.emulator.ps4.Ps4Runtime.isBundled(context)) {
+                SettingItem(
+                    context.getString(R.string.ps4_aot_translate), context.getString(R.string.ps4_aot_translate_desc),
+                    onConfirm = {
+                        org.capyps5.emulator.ps4.Ps4GameActivity.launch(
+                            context, game.titleId, game.titleName, game.elfPath, translate = true,
+                        )
+                    },
+                )
+            } else null,
+            if (game.isPs4 && org.capyps5.emulator.ps4.Ps4Runtime.hasAotCode(context, game.titleId)) {
+                SettingItem(
+                    context.getString(R.string.ps4_aot_delete), context.getString(R.string.ps4_aot_delete_desc),
+                    danger = true,
+                    onConfirm = {
+                        org.capyps5.emulator.ps4.Ps4Runtime.aotDir(context, game.titleId).deleteRecursively()
+                        message = context.getString(R.string.ps4_aot_deleted)
+                    },
+                )
+            } else null,
             SettingItem(
                 context.getString(R.string.clear_game_shader_cache), context.getString(R.string.clear_shader_cache_desc),
                 danger = true,

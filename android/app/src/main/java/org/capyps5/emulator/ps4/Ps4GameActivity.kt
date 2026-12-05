@@ -71,13 +71,16 @@ class Ps4GameActivity : CapyActivity() {
         private const val EXTRA_TITLE_ID = "title_id"
         private const val EXTRA_TITLE_NAME = "title_name"
         private const val EXTRA_ELF = "game_elf"
+        private const val EXTRA_AOT_GENERATE = "aot_generate"
 
-        fun launch(context: Context, titleId: String, titleName: String, elfPath: String) {
+        /** [translate]: translate the game's code ahead of time instead of playing it. */
+        fun launch(context: Context, titleId: String, titleName: String, elfPath: String, translate: Boolean = false) {
             context.startActivity(
                 Intent(context, Ps4GameActivity::class.java)
                     .putExtra(EXTRA_TITLE_ID, titleId)
                     .putExtra(EXTRA_TITLE_NAME, titleName)
                     .putExtra(EXTRA_ELF, elfPath)
+                    .putExtra(EXTRA_AOT_GENERATE, translate)
             )
         }
     }
@@ -86,6 +89,8 @@ class Ps4GameActivity : CapyActivity() {
         data class Unpacking(val files: Int) : Phase
         data object Starting : Phase
         data object Running : Phase
+        data class Translating(val done: Int, val total: Int) : Phase
+        data object Translated : Phase
         data class Failed(val message: String, val logTail: String, val logPath: String) : Phase
     }
 
@@ -112,7 +117,12 @@ class Ps4GameActivity : CapyActivity() {
         val driver = GpuDrivers.find(this, settings.effectiveGpuDriver(titleId))
         val driverLibrary = driver?.let { File(it.dir, it.library).path }
 
-        val newSession = Ps4Session(this, elf, driverLibrary, logFile)
+        val translate = intent.getBooleanExtra(EXTRA_AOT_GENERATE, false)
+        val newSession = Ps4Session(
+            this, elf, driverLibrary, logFile,
+            aotDir = Ps4Runtime.aotDir(this, titleId),
+            aotGenerate = translate,
+        )
         session = newSession
         // The renderer has to be set before the view is attached (its surface callbacks need it).
         val view = GLSurfaceView(this).apply {
@@ -133,7 +143,15 @@ class Ps4GameActivity : CapyActivity() {
                 lastError = code
             }
 
+            override fun onAotProgress(done: Int, total: Int) {
+                runOnUiThread { if (phase !is Phase.Failed) phase = Phase.Translating(done, total) }
+            }
+
             override fun onExited(exitCode: Int) {
+                if (translate && exitCode == 0) {
+                    runOnUiThread { phase = Phase.Translated; InputRouter.setRouteToUi(true) }
+                    return
+                }
                 val reason = when (exitCode) {
                     128 + 31 -> getString(R.string.ps4_exit_sigsys)
                     128 + 9 -> getString(R.string.ps4_exit_killed)
@@ -166,7 +184,7 @@ class Ps4GameActivity : CapyActivity() {
                 fail(getString(R.string.ps4_unpack_failed, it.message ?: it.javaClass.simpleName))
                 return@launch
             }
-            phase = Phase.Starting
+            phase = if (translate) Phase.Translating(0, 0) else Phase.Starting
             val started = withContext(Dispatchers.IO) { runCatching { newSession.start() } }
             started.exceptionOrNull()?.let {
                 android.util.Log.e("PocketOberon-PS4", "start failed", it)
@@ -277,10 +295,16 @@ class Ps4GameActivity : CapyActivity() {
                 is Phase.Unpacking -> StatusText(stringResource(R.string.ps4_unpacking, p.files))
                 Phase.Starting -> StatusText(stringResource(R.string.ps4_starting, titleName))
                 Phase.Running -> {}
+                is Phase.Translating -> StatusText(
+                    if (p.total > 0) stringResource(R.string.ps4_aot_progress, titleName, p.done * 100 / p.total)
+                    else stringResource(R.string.ps4_aot_starting, titleName)
+                )
+                Phase.Translated -> TranslatedPanel(onExit)
                 is Phase.Failed -> FailurePanel(p, onExit)
             }
 
-            if (phase !is Phase.Failed && showTouch && !showMenu) {
+            val playing = phase == Phase.Starting || phase == Phase.Running
+            if (playing && showTouch && !showMenu) {
                 VirtualGamepad(
                     modifier = Modifier.fillMaxSize(),
                     alpha = settings.controlsOpacity,
@@ -290,7 +314,7 @@ class Ps4GameActivity : CapyActivity() {
                 )
             }
 
-            if (showMenu && phase !is Phase.Failed) {
+            if (showMenu && phase !is Phase.Failed && phase != Phase.Translated) {
                 Surface(
                     modifier = Modifier.align(Alignment.Center).widthIn(max = 360.dp),
                     shape = RoundedCornerShape(16.dp),
@@ -315,6 +339,18 @@ class Ps4GameActivity : CapyActivity() {
     private fun StatusText(text: String) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(text, color = Color.White, fontSize = 16.sp)
+        }
+    }
+
+    @Composable
+    private fun TranslatedPanel(onExit: () -> Unit) {
+        Column(
+            Modifier.fillMaxSize().background(Color(0xF0000000)).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(stringResource(R.string.ps4_aot_done), color = Color.White, fontSize = 16.sp)
+            Button(onClick = onExit) { Text(stringResource(R.string.ps4_exit)) }
         }
     }
 

@@ -41,6 +41,10 @@ class Ps4Session(
     /** Custom Vulkan driver (.so path), or null for the phone's own driver. */
     private val customDriverLibrary: String?,
     private val logFile: File,
+    /** Translated-code folder for this game (see [Ps4Runtime.aotDir]), or null for none. */
+    private val aotDir: File? = null,
+    /** Translate the game ahead of time instead of playing it; the core exits when done. */
+    private val aotGenerate: Boolean = false,
     screenWidth: Int = 1920,
     screenHeight: Int = 1080,
 ) {
@@ -51,6 +55,7 @@ class Ps4Session(
         fun onError(code: String) {}
         fun onFramePresented() {}
         fun onExited(exitCode: Int) {}
+        fun onAotProgress(done: Int, total: Int) {}
     }
 
     val xServer = XServer(ScreenInfo(screenWidth, screenHeight))
@@ -187,6 +192,13 @@ class Ps4Session(
             // Crash diagnostics BachataS4 turns on: blocked system calls and registers.
             put("BACHATA_FEX_TRACE_SIGSYS", "1")
             put("BACHATA_CRASH_REGISTERS", "1")
+            // Ahead-of-time translated code: used when present, and the blocks that still need
+            // translating are recorded so the next "Translate ahead of time" covers them too.
+            if (aotDir != null) {
+                aotDir.mkdirs()
+                put("POCKETOBERON_AOT_DIR", aotDir.path)
+                if (aotGenerate) put("POCKETOBERON_AOT_GENERATE", "1")
+            }
         }
         logFile.parentFile?.mkdirs()
         val proc = builder.start()
@@ -202,6 +214,7 @@ class Ps4Session(
                     val n = input.read(buffer)
                     if (n < 0) break
                     synchronized(outLock) { out.write(buffer, 0, n) }
+                    if (aotGenerate) reportAotProgress(String(buffer, 0, n, Charsets.ISO_8859_1))
                 }
             }
             synchronized(outLock) { runCatching { out.close() } }
@@ -225,6 +238,13 @@ class Ps4Session(
             setState(State.Stopped)
             listener?.onExited(code)
         }
+    }
+
+    private val aotProgress = Regex("""POCKETOBERON_AOT progress done=(\d+) total=(\d+)""")
+
+    private fun reportAotProgress(text: String) {
+        val match = aotProgress.findAll(text).lastOrNull() ?: return
+        listener?.onAotProgress(match.groupValues[1].toInt(), match.groupValues[2].toInt())
     }
 
     private var corePids: List<String> = emptyList()

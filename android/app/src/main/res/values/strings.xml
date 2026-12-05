@@ -289,4 +289,12 @@
     <string name="pkg_cancelled">Installation cancelled. The partly unpacked folder is still in your library folder; delete it or install again.</string>
     <string name="pkg_cannot_open">The file could not be opened.</string>
     <string name="pkg_no_space">Not enough free space: the PKG is %1$s and only %2$s is free.</string>
+    <string name="ps4_aot_translate">Translate ahead of time</string>
+    <string name="ps4_aot_translate_desc">Turns the game\'s PS4 code into ARM code for this phone once, on the phone, so it doesn\'t have to be translated while you play. Run it again after playing to cover more of the game.</string>
+    <string name="ps4_aot_delete">Delete translated code</string>
+    <string name="ps4_aot_delete_desc">Removes this game\'s ahead-of-time translated code and the record of what still needs translating.</string>
+    <string name="ps4_aot_deleted">Translated code deleted.</string>
+    <string name="ps4_aot_starting">Translating %1$s ahead of time…</string>
+    <string name="ps4_aot_progress">Translating %1$s ahead of time… %2$d%%</string>
+    <string name="ps4_aot_done">Translation finished. The game now uses the translated code when you play it.</string>
 </resources>
