@@ -122,6 +122,7 @@ class Ps4GameActivity : CapyActivity() {
             this, elf, driverLibrary, logFile,
             aotDir = Ps4Runtime.aotDir(this, titleId),
             aotGenerate = translate,
+            memoryLimitMb = settings.ps4MemoryLimit(titleId),
         )
         session = newSession
         // The renderer has to be set before the view is attached (its surface callbacks need it).

@@ -496,6 +496,19 @@ private fun GameOptionsPanel(
                 SettingItem(context.getString(R.string.trophies), context.getString(R.string.trophies_desc), onConfirm = onTrophies)
             } else null,
             if (game.isPs4 && settings.ps4ShadCore && org.capyps5.emulator.ps4.Ps4Runtime.isBundled(context)) {
+                val choices = listOf(0, 4096, 3584, 3072, 2560, 2048)
+                val current = settings.ps4MemoryLimit(game.titleId).takeIf { it in choices } ?: 0
+                val label = { mb: Int ->
+                    if (mb == 0) context.getString(R.string.ps4_memory_full)
+                    else context.getString(R.string.ps4_memory_gb, mb / 1024.0)
+                }
+                SettingItem(
+                    context.getString(R.string.ps4_memory), context.getString(R.string.ps4_memory_desc),
+                    label(current),
+                    onStep = { settings.updatePs4MemoryLimit(game.titleId, cycle(choices, current, it)) },
+                )
+            } else null,
+            if (game.isPs4 && settings.ps4ShadCore && org.capyps5.emulator.ps4.Ps4Runtime.isBundled(context)) {
                 SettingItem(
                     context.getString(R.string.ps4_aot_translate), context.getString(R.string.ps4_aot_translate_desc),
                     onConfirm = {

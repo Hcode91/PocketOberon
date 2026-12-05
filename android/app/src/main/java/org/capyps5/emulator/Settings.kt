@@ -286,7 +286,7 @@ class Settings(context: Context) {
     /** Whether the game has any value of its own (core options, GPU driver or pad layout). */
     fun hasGameOverrides(titleId: String): Boolean =
         CoreOption.entries.any { gameOption(titleId, it) != null } || gameGpuDriver(titleId) != null ||
-            hasGameVpadLayout(titleId)
+            hasGameVpadLayout(titleId) || ps4MemoryLimit(titleId) != 0
 
     /** Drops every value of the game's own so it follows the global settings again. */
     fun resetGameOptions(titleId: String) {
@@ -294,6 +294,7 @@ class Settings(context: Context) {
             CoreOption.entries.forEach { remove("game_${titleId}_${it.name}") }
             remove("game_${titleId}_gpu_driver")
             remove("game_${titleId}_vpad")
+            remove("game_${titleId}_ps4_memory")
         }.apply()
         coreOptionsVersion++
     }
@@ -370,6 +371,19 @@ class Settings(context: Context) {
     }
 
     fun effectiveGpuDriver(titleId: String): String = gameGpuDriver(titleId) ?: gpuDriver()
+
+    /**
+     * PS4 games on the shadPS4 core: how much memory (MB) the game is told the PS4 has, or 0 for
+     * the real amount. Games often size their memory pools from it, so less can mean they ask
+     * for less.
+     */
+    fun ps4MemoryLimit(titleId: String): Int = prefs.getInt("game_${titleId}_ps4_memory", 0)
+
+    fun updatePs4MemoryLimit(titleId: String, megabytes: Int) {
+        val key = "game_${titleId}_ps4_memory"
+        prefs.edit().apply { if (megabytes == 0) remove(key) else putInt(key, megabytes) }.apply()
+        coreOptionsVersion++
+    }
 
     /**
      * Resolution scale for Unreal Engine games without their own setting: they render near 4K and

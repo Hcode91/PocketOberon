@@ -297,4 +297,8 @@
     <string name="ps4_aot_starting">Translating %1$s ahead of time…</string>
     <string name="ps4_aot_progress">Translating %1$s ahead of time… %2$d%%</string>
     <string name="ps4_aot_done">Translation finished. The game now uses the translated code when you play it.</string>
+    <string name="ps4_memory">PS4 memory reported to the game</string>
+    <string name="ps4_memory_desc">How much memory the game is told the PS4 has. Many games size their memory use from this, so a lower value can stop the phone running out of memory. Too low and the game may refuse to start or crash.</string>
+    <string name="ps4_memory_full">Full (5.1 GB)</string>
+    <string name="ps4_memory_gb">%1$.1f GB</string>
 </resources>

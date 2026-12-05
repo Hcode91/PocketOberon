@@ -262,4 +262,8 @@
     <string name="ps4_aot_starting">Traduciendo %1$s por adelantado…</string>
     <string name="ps4_aot_progress">Traduciendo %1$s por adelantado… %2$d%%</string>
     <string name="ps4_aot_done">Traducción terminada. El juego usará el código traducido cuando lo juegues.</string>
+    <string name="ps4_memory">Memoria de PS4 que ve el juego</string>
+    <string name="ps4_memory_desc">Cuánta memoria cree el juego que tiene la PS4. Muchos juegos ajustan su consumo según este valor, así que uno más bajo puede evitar que el teléfono se quede sin memoria. Si es demasiado bajo, el juego puede no arrancar o cerrarse.</string>
+    <string name="ps4_memory_full">Completa (5,1 GB)</string>
+    <string name="ps4_memory_gb">%1$.1f GB</string>
 </resources>

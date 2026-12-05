@@ -35,6 +35,9 @@ import kotlin.math.roundToInt
  * control socket and sends "BACHATA/1 HELLO|EVENT|ERROR ..." lines; we send
  * "BACHATA/1 INPUT ..." controller snapshots back on the same connection.
  */
+/** The memory a retail PS4 reports to games (ORBIS_KERNEL_TOTAL_MEM). */
+const val PS4_TOTAL_MEMORY_MB = 5248
+
 class Ps4Session(
     private val context: Context,
     private val ebootPath: String,
@@ -45,6 +48,8 @@ class Ps4Session(
     private val aotDir: File? = null,
     /** Translate the game ahead of time instead of playing it; the core exits when done. */
     private val aotGenerate: Boolean = false,
+    /** Memory the game is told the PS4 has, in MB; 0 for the real amount (see [Settings.ps4MemoryLimit]). */
+    private val memoryLimitMb: Int = 0,
     screenWidth: Int = 1920,
     screenHeight: Int = 1080,
 ) {
@@ -329,6 +334,11 @@ class Ps4Session(
             val root = if (file.isFile) org.json.JSONObject(file.readText()) else org.json.JSONObject()
             fun section(name: String) = root.optJSONObject(name) ?: org.json.JSONObject().also { root.put(name, it) }
             section("General").put("dev_kit_mode", false)
+            // shadPS4 adds this to the PS4's 5248 MB; negative reports less memory to the game.
+            section("General").put(
+                "extra_dmem_in_mbytes",
+                if (memoryLimitMb > 0) memoryLimitMb - PS4_TOTAL_MEMORY_MB else 0,
+            )
             section("Log").put("sync", false)
             section("Vulkan").apply {
                 put("pipeline_cache_enabled", true)
