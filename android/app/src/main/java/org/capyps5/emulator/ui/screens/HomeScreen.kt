@@ -567,8 +567,16 @@ private fun GameOptionsPanel(
                 color = Capy.TextSecondary,
             )
             Spacer(Modifier.height(8.dp))
-            items.forEachIndexed { i, item -> SettingRowView(item, focused = i == row) { row = i } }
-            Spacer(Modifier.weight(1f))
+            // Scrolls with touch; with a controller it follows the selected row.
+            val listState = rememberLazyListState()
+            FollowFocusedRow(listState, row)
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(items) { i, item -> SettingRowView(item, focused = i == row) { row = i } }
+            }
             HintBar(
                 listOf(
                     "◀ ▶" to stringResource(R.string.hint_change),

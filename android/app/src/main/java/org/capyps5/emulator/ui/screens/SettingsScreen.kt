@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -363,14 +364,38 @@ fun SettingsScreen(
             }
         }
         Column(
-            Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(28.dp),
+            Modifier.weight(1f).fillMaxHeight().padding(28.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(categories[category].title, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.height(6.dp))
-            items.forEachIndexed { i, item ->
-                SettingRowView(item, focused = inContent && i == row) { row = i; inContent = true }
+            // Scrolls with touch; with a controller it follows the selected row.
+            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+            androidx.compose.runtime.LaunchedEffect(category) { listState.scrollToItem(0) }
+            FollowFocusedRow(listState, row, enabled = inContent)
+            androidx.compose.foundation.lazy.LazyColumn(
+                Modifier.weight(1f).fillMaxWidth(),
+                state = listState,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                itemsIndexed(items) { i, item ->
+                    SettingRowView(item, focused = inContent && i == row) { row = i; inContent = true }
+                }
             }
+        }
+    }
+}
+
+/** Scrolls a settings list so the row picked with a controller stays on screen. */
+@Composable
+fun FollowFocusedRow(state: androidx.compose.foundation.lazy.LazyListState, row: Int, enabled: Boolean = true) {
+    androidx.compose.runtime.LaunchedEffect(row, enabled) {
+        if (!enabled || row < 0) return@LaunchedEffect
+        val visible = state.layoutInfo.visibleItemsInfo
+        val first = visible.firstOrNull()?.index ?: 0
+        val last = visible.lastOrNull()?.index ?: 0
+        if (visible.isEmpty() || row <= first || row >= last) {
+            state.animateScrollToItem((row - 1).coerceAtLeast(0))
         }
     }
 }
