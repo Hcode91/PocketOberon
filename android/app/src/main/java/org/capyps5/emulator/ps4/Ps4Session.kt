@@ -228,8 +228,11 @@ class Ps4Session(
         // Android's low-memory killer ends the game without a message, so this is the only record.
         thread(name = "ps4-mem", isDaemon = true) {
             var tick = 0
+            val started = android.os.SystemClock.elapsedRealtime()
             while (runCatching { proc.exitValue() }.isFailure) {
-                var line = "[PocketOberon.Mem] " + memorySnapshot() + "\n"
+                // t= seconds since the core started, so runs can be compared by time.
+                val seconds = (android.os.SystemClock.elapsedRealtime() - started) / 1000
+                var line = "[PocketOberon.Mem] t=${seconds}s " + memorySnapshot() + "\n"
                 // Every 10 s, which address ranges of the core hold that memory.
                 if (tick++ % 5 == 2) line += largestMappings()
                 synchronized(outLock) { runCatching { out.write(line.toByteArray()); out.flush() } }

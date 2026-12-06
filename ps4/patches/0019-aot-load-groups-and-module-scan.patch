@@ -1,0 +1,92 @@
+diff --git a/src/core/fex/fex_guest_engine.cpp b/src/core/fex/fex_guest_engine.cpp
+index 0014c86..13fe13a 100644
+--- a/src/core/fex/fex_guest_engine.cpp
++++ b/src/core/fex/fex_guest_engine.cpp
+@@ -1936,8 +1936,17 @@ bool HandleCodeCacheFault(void* address) noexcept {
+       const auto begin = reinterpret_cast<std::uintptr_t>(code.CodeBuffer.data());
+       if (fault < begin || fault >= begin + code.CodeBuffer.size_bytes()) continue;
+       std::scoped_lock finalize {aot.FinalizeMutex};
++      // Load the not-yet-loaded pages around the fault together (up to 256 KB): one fault and
++      // one mapping per group instead of per 4 KB page, which kept the core busy and split the
++      // code into thousands of separate mappings.
++      constexpr size_t Window = 64;
+       const size_t page = (fault - begin) / FEXCore::Utils::FEX_PAGE_SIZE;
+-      auto range = aot.Context->GetCodeCache().SelectCodeRangeToFinalize(code, page, page + 1);
++      const size_t pages = code.NumPages();
++      size_t first = page;
++      size_t last = page + 1;
++      while (first > 0 && page - first < Window / 2 && !code.LoadedPages[first - 1]) --first;
++      while (last < pages && last - first < Window && !code.LoadedPages[last]) ++last;
++      auto range = aot.Context->GetCodeCache().SelectCodeRangeToFinalize(code, first, last);
+       if (!range.empty()) aot.Context->GetCodeCache().FinalizeCodePages(code, range);
+       return true;
+     }
+@@ -1989,8 +1998,15 @@ int AotGenerate() {
+ 
+   const uint64_t maxInst = std::max<int64_t>(1, FEXCore::Config::Get_MAXINST());
+   int failures = 0;
++  // Progress counts every address to translate: known functions plus recorded blocks.
+   size_t totalFunctions = 0;
+-  for (const auto* module : modules) totalFunctions += module->FunctionOffsets.size();
++  for (const auto* module : modules) {
++    std::set<std::uint64_t> all {module->FunctionOffsets.begin(), module->FunctionOffsets.end()};
++    if (auto it = recorded.find(module->Info.FileId); it != recorded.end()) {
++      all.insert(it->second.begin(), it->second.end());
++    }
++    totalFunctions += all.size();
++  }
+   size_t doneFunctions = 0;
+ 
+   for (auto* modulePtr : modules) {
+diff --git a/src/core/linker.cpp b/src/core/linker.cpp
+index 0fb8281..f216bb6 100644
+--- a/src/core/linker.cpp
++++ b/src/core/linker.cpp
+@@ -244,19 +244,36 @@ static void RegisterAotModule(Module* module) {
+ void Linker::GenerateAotCaches() {
+     const auto game_dir = m_modules[0]->file.parent_path();
+     std::vector<std::filesystem::path> extra;
+-    std::error_code ec;
+-    for (auto it = std::filesystem::recursive_directory_iterator(game_dir, ec);
+-         !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
+-        if (!it->is_regular_file(ec)) continue;
+-        auto ext = it->path().extension().string();
++    const auto consider = [&](const std::filesystem::path& path) {
++        auto ext = path.extension().string();
+         std::transform(ext.begin(), ext.end(), ext.begin(),
+                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+-        if (ext != ".prx" && ext != ".sprx") continue;
+-        const auto name = it->path().filename();
+-        bool loaded = false;
+-        for (const auto& m : m_modules) loaded |= m->file.filename() == name;
+-        if (!loaded) extra.push_back(it->path());
+-    }
++        if (ext != ".prx" && ext != ".sprx") return;
++        const auto name = path.filename();
++        for (const auto& m : m_modules) {
++            if (m->file.filename() == name) return;
++        }
++        for (const auto& e : extra) {
++            if (e.filename() == name) return;
++        }
++        extra.push_back(path);
++    };
++    // sce_module first (libc.prx, libSceFios2.prx ...): the game loads these itself at start.
++    std::error_code ec;
++    for (const auto& entry : std::filesystem::directory_iterator(game_dir / "sce_module", ec)) {
++        consider(entry.path());
++    }
++    // Then anything else in the game folder (skipping folders shared storage refuses).
++    ec.clear();
++    auto it = std::filesystem::recursive_directory_iterator(
++        game_dir, std::filesystem::directory_options::skip_permission_denied, ec);
++    while (!ec && it != std::filesystem::recursive_directory_iterator()) {
++        std::error_code entry_ec;
++        if (it->is_regular_file(entry_ec)) consider(it->path());
++        it.increment(ec);
++    }
++    if (ec) LOG_WARNING(Core_Linker, "AOT: game folder scan stopped early: {}", ec.message());
++    LOG_INFO(Core_Linker, "AOT: {} more modules to translate", extra.size());
+     for (const auto& path : extra) {
+         LOG_INFO(Core_Linker, "AOT: also translating {}", path.string());
+         const s32 handle = LoadModule(path, true);
