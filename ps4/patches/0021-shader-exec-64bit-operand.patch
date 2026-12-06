@@ -1,0 +1,39 @@
+diff --git a/src/shader_recompiler/frontend/translate/translate.cpp b/src/shader_recompiler/frontend/translate/translate.cpp
+index fe87a29..5bd279d 100644
+--- a/src/shader_recompiler/frontend/translate/translate.cpp
++++ b/src/shader_recompiler/frontend/translate/translate.cpp
+@@ -697,7 +697,12 @@ T Translator::GetSrc64(const InstOperand& operand) {
+         value = get_imm(-s64(operand.code) + SignedConstIntNegMin - 1);
+         break;
+     case OperandField::LiteralConst:
+-        value = get_imm(u64(operand.code));
++        // The 32-bit literal of a 64-bit float operand is its high dword (upstream shadPS4 #5114).
++        if constexpr (is_float) {
++            value = get_imm(u64(operand.code) << 32);
++        } else {
++            value = get_imm(u64(operand.code));
++        }
+         break;
+     case OperandField::ConstFloatPos_1_0:
+         value = get_imm(1.0);
+@@ -730,9 +735,19 @@ T Translator::GetSrc64(const InstOperand& operand) {
+             value = ir.PackUint2x32(ir.CompositeConstruct(ir.GetVccLo(), ir.GetVccHi()));
+         }
+         break;
++    case OperandField::ExecLo:
++        // PocketOberon (as upstream shadPS4): EXEC as a 64-bit mask, the active lanes' ballot.
++        if constexpr (is_float) {
++            UNREACHABLE_MSG("EXEC read as a 64-bit float");
++        } else {
++            const IR::Value ballot = ir.Ballot(ir.GetExec());
++            value = ir.PackUint2x32(ir.CompositeConstruct(IR::U32{ir.CompositeExtract(ballot, 0)},
++                                                          IR::U32{ir.CompositeExtract(ballot, 1)}));
++        }
++        break;
+     case OperandField::VccHi:
+     default:
+-        UNREACHABLE();
++        UNREACHABLE_MSG("Unexpected 64-bit operand: {}", std::to_underlying(operand.field));
+     }
+ 
+     if constexpr (is_float) {

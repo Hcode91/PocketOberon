@@ -1,0 +1,35 @@
+diff --git a/src/core/linker.cpp b/src/core/linker.cpp
+index f216bb6..2b5f3c6 100644
+--- a/src/core/linker.cpp
++++ b/src/core/linker.cpp
+@@ -259,10 +259,30 @@ void Linker::GenerateAotCaches() {
+         extra.push_back(path);
+     };
+     // sce_module first (libc.prx, libSceFios2.prx ...): the game loads these itself at start.
++    // Looked up by name too: listing a folder on shared storage can fail where opening works.
++    // The names are the game-folder libraries of sysmodule_table.h.
++    static constexpr std::array<const char*, 15> game_libraries = {
++        "libSceFios2",        "libc",
++        "libSceFace",         "libSceSmart",
++        "libSceHand",         "libSceS3DConversion",
++        "libSceHeadTracker",  "libSceFaceTracker",
++        "libSceHandTracker",  "libSceAudioLatencyEstimation",
++        "libSceNpToolkit",    "libSceJobManager",
++        "libSceNpToolkit2",   "libSceNpCppWebApi",
++        "libSceFontGsm",
++    };
+     std::error_code ec;
++    for (const char* name : game_libraries) {
++        for (const char* ext : {".prx", ".sprx"}) {
++            const auto path = game_dir / "sce_module" / (std::string(name) + ext);
++            if (std::filesystem::is_regular_file(path, ec)) consider(path);
++        }
++    }
++    ec.clear();
+     for (const auto& entry : std::filesystem::directory_iterator(game_dir / "sce_module", ec)) {
+         consider(entry.path());
+     }
++    if (ec) LOG_WARNING(Core_Linker, "AOT: can't list sce_module: {}", ec.message());
+     // Then anything else in the game folder (skipping folders shared storage refuses).
+     ec.clear();
+     auto it = std::filesystem::recursive_directory_iterator(
