@@ -286,7 +286,8 @@ class Settings(context: Context) {
     /** Whether the game has any value of its own (core options, GPU driver or pad layout). */
     fun hasGameOverrides(titleId: String): Boolean =
         CoreOption.entries.any { gameOption(titleId, it) != null } || gameGpuDriver(titleId) != null ||
-            hasGameVpadLayout(titleId) || ps4MemoryLimit(titleId) != 0
+            hasGameVpadLayout(titleId) || ps4MemoryLimit(titleId) != 0 ||
+            ps4TextureQuality(titleId) != "auto"
 
     /** Drops every value of the game's own so it follows the global settings again. */
     fun resetGameOptions(titleId: String) {
@@ -295,6 +296,7 @@ class Settings(context: Context) {
             remove("game_${titleId}_gpu_driver")
             remove("game_${titleId}_vpad")
             remove("game_${titleId}_ps4_memory")
+            remove("game_${titleId}_ps4_textures")
         }.apply()
         coreOptionsVersion++
     }
@@ -378,6 +380,20 @@ class Settings(context: Context) {
      * for less.
      */
     fun ps4MemoryLimit(titleId: String): Int = prefs.getInt("game_${titleId}_ps4_memory", 0)
+
+    /**
+     * PS4 games on the shadPS4 core: texture quality, "auto", "full", "half" or "quarter".
+     * Half and quarter leave the largest one or two levels out of big textures (about 75 % or
+     * 94 % less memory for those textures); auto is half on phones with 12 GB of RAM or less.
+     */
+    fun ps4TextureQuality(titleId: String): String =
+        prefs.getString("game_${titleId}_ps4_textures", "auto") ?: "auto"
+
+    fun updatePs4TextureQuality(titleId: String, quality: String) {
+        val key = "game_${titleId}_ps4_textures"
+        prefs.edit().apply { if (quality == "auto") remove(key) else putString(key, quality) }.apply()
+        coreOptionsVersion++
+    }
 
     fun updatePs4MemoryLimit(titleId: String, megabytes: Int) {
         val key = "game_${titleId}_ps4_memory"

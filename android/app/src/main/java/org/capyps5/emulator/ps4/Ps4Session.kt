@@ -50,6 +50,8 @@ class Ps4Session(
     private val aotGenerate: Boolean = false,
     /** Memory the game is told the PS4 has, in MB; 0 for the real amount (see [Settings.ps4MemoryLimit]). */
     private val memoryLimitMb: Int = 0,
+    /** Texture quality: auto, full, half or quarter (see [Settings.ps4TextureQuality]). */
+    private val textureQuality: String = "auto",
     screenWidth: Int = 1920,
     screenHeight: Int = 1080,
 ) {
@@ -199,6 +201,7 @@ class Ps4Session(
             put("BACHATA_CRASH_REGISTERS", "1")
             // Ahead-of-time translated code: used when present, and the blocks that still need
             // translating are recorded so the next "Translate ahead of time" covers them too.
+            put("POCKETOBERON_TEXTURE_QUALITY", textureQuality)
             if (aotDir != null) {
                 aotDir.mkdirs()
                 put("POCKETOBERON_AOT_DIR", aotDir.path)

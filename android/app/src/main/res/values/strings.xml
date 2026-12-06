@@ -301,4 +301,10 @@
     <string name="ps4_memory_desc">How much memory the game is told the PS4 has. Many games size their memory use from this, so a lower value can stop the phone running out of memory. Too low and the game may refuse to start or crash.</string>
     <string name="ps4_memory_full">Full (5.1 GB)</string>
     <string name="ps4_memory_gb">%1$.1f GB</string>
+    <string name="ps4_textures">Texture quality</string>
+    <string name="ps4_textures_desc" formatted="false">Big textures can leave out their largest, sharpest level: Half uses about 75 % less memory for them and Quarter about 94 % less, at the cost of blurrier surfaces. Auto is Half on phones with 12 GB of RAM or less.</string>
+    <string name="ps4_textures_auto">Auto</string>
+    <string name="ps4_textures_full">Full</string>
+    <string name="ps4_textures_half">Half</string>
+    <string name="ps4_textures_quarter">Quarter</string>
 </resources>

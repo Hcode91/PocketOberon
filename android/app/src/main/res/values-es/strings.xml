@@ -266,4 +266,10 @@
     <string name="ps4_memory_desc">Cuánta memoria cree el juego que tiene la PS4. Muchos juegos ajustan su consumo según este valor, así que uno más bajo puede evitar que el teléfono se quede sin memoria. Si es demasiado bajo, el juego puede no arrancar o cerrarse.</string>
     <string name="ps4_memory_full">Completa (5,1 GB)</string>
     <string name="ps4_memory_gb">%1$.1f GB</string>
+    <string name="ps4_textures">Calidad de texturas</string>
+    <string name="ps4_textures_desc" formatted="false">Las texturas grandes pueden omitir su nivel más grande y nítido: Media usa un 75 % menos de memoria para ellas y Cuarto un 94 % menos, a cambio de superficies más borrosas. Automática es Media en teléfonos con 12 GB de RAM o menos.</string>
+    <string name="ps4_textures_auto">Automática</string>
+    <string name="ps4_textures_full">Completa</string>
+    <string name="ps4_textures_half">Media</string>
+    <string name="ps4_textures_quarter">Cuarto</string>
 </resources>

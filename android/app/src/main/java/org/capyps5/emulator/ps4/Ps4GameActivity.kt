@@ -123,6 +123,7 @@ class Ps4GameActivity : CapyActivity() {
             aotDir = Ps4Runtime.aotDir(this, titleId),
             aotGenerate = translate,
             memoryLimitMb = settings.ps4MemoryLimit(titleId),
+            textureQuality = settings.ps4TextureQuality(titleId),
         )
         session = newSession
         // The renderer has to be set before the view is attached (its surface callbacks need it).

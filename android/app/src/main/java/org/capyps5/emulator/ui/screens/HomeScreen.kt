@@ -509,6 +509,25 @@ private fun GameOptionsPanel(
                 )
             } else null,
             if (game.isPs4 && settings.ps4ShadCore && org.capyps5.emulator.ps4.Ps4Runtime.isBundled(context)) {
+                val qualities = listOf("auto", "full", "half", "quarter")
+                val quality = settings.ps4TextureQuality(game.titleId).takeIf { it in qualities } ?: "auto"
+                val qualityLabel = { q: String ->
+                    context.getString(
+                        when (q) {
+                            "full" -> R.string.ps4_textures_full
+                            "half" -> R.string.ps4_textures_half
+                            "quarter" -> R.string.ps4_textures_quarter
+                            else -> R.string.ps4_textures_auto
+                        },
+                    )
+                }
+                SettingItem(
+                    context.getString(R.string.ps4_textures), context.getString(R.string.ps4_textures_desc),
+                    qualityLabel(quality),
+                    onStep = { settings.updatePs4TextureQuality(game.titleId, cycle(qualities, quality, it)) },
+                )
+            } else null,
+            if (game.isPs4 && settings.ps4ShadCore && org.capyps5.emulator.ps4.Ps4Runtime.isBundled(context)) {
                 SettingItem(
                     context.getString(R.string.ps4_aot_translate), context.getString(R.string.ps4_aot_translate_desc),
                     onConfirm = {

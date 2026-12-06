@@ -1,0 +1,409 @@
+diff --git a/src/video_core/texture_cache/image.cpp b/src/video_core/texture_cache/image.cpp
+index a227c5d..f4bbbdf 100644
+--- a/src/video_core/texture_cache/image.cpp
++++ b/src/video_core/texture_cache/image.cpp
+@@ -123,7 +123,7 @@ Image::Image(const Vulkan::Instance& instance_, Vulkan::Scheduler& scheduler_,
+              BlitHelper& blit_helper_, Common::SlotVector<ImageView>& slot_image_views_,
+              const ImageInfo& info_)
+     : instance{&instance_}, scheduler{&scheduler_}, blit_helper{&blit_helper_},
+-      slot_image_views{&slot_image_views_}, info{info_} {
++      slot_image_views{&slot_image_views_}, info{info_}, guest_info{info_} {
+     if (info.pixel_format == vk::Format::eUndefined) {
+         return;
+     }
+diff --git a/src/video_core/texture_cache/image.h b/src/video_core/texture_cache/image.h
+index 6af58cb..bd4e9c6 100644
+--- a/src/video_core/texture_cache/image.h
++++ b/src/video_core/texture_cache/image.h
+@@ -150,6 +150,9 @@ public:
+     BlitHelper* blit_helper;
+     Common::SlotVector<ImageView>* slot_image_views;
+     ImageInfo info;
++    /// PocketOberon: the guest's description of the image. Differs from `info` only for a
++    /// texture made without its largest levels (info.skip_levels != 0).
++    ImageInfo guest_info;
+     vk::ImageAspectFlags aspect_mask = vk::ImageAspectFlagBits::eColor;
+     vk::SampleCountFlags supported_samples = vk::SampleCountFlagBits::e1;
+     ImageFlagBits flags = ImageFlagBits::Dirty;
+diff --git a/src/video_core/texture_cache/image_info.cpp b/src/video_core/texture_cache/image_info.cpp
+index 1167bd7..c1fb032 100644
+--- a/src/video_core/texture_cache/image_info.cpp
++++ b/src/video_core/texture_cache/image_info.cpp
+@@ -304,4 +304,17 @@ s32 ImageInfo::SliceOf(const ImageInfo& info, s32 mip) const {
+     return addr_diff / guest_size;
+ }
+ 
++ImageInfo ImageInfo::Reduced(u32 skip) const {
++    ImageInfo out = *this;
++    out.size.width = std::max(size.width >> skip, 1u);
++    out.size.height = std::max(size.height >> skip, 1u);
++    out.pitch = std::max(pitch >> skip, 1u);
++    out.resources.levels = resources.levels - skip;
++    for (u32 level = 0; level < out.resources.levels; ++level) {
++        out.mips_layout[level] = mips_layout[level + skip];
++    }
++    out.skip_levels = u8(skip);
++    return out;
++}
++
+ } // namespace VideoCore
+diff --git a/src/video_core/texture_cache/image_info.h b/src/video_core/texture_cache/image_info.h
+index 543e144..d49de06 100644
+--- a/src/video_core/texture_cache/image_info.h
++++ b/src/video_core/texture_cache/image_info.h
+@@ -88,6 +88,12 @@ struct ImageInfo {
+ 
+     VAddr stencil_addr{};
+     u32 stencil_size{};
++
++    /// PocketOberon (texture quality, from bbport): the guest's largest levels left out of the
++    /// host image. guest_address, guest_size and the remaining levels' layout stay the guest's.
++    u8 skip_levels{};
++    /// This image without its `skip` largest levels.
++    ImageInfo Reduced(u32 skip) const;
+ };
+ 
+ } // namespace VideoCore
+diff --git a/src/video_core/texture_cache/texture_cache.cpp b/src/video_core/texture_cache/texture_cache.cpp
+index d653c83..6c48ca0 100644
+--- a/src/video_core/texture_cache/texture_cache.cpp
++++ b/src/video_core/texture_cache/texture_cache.cpp
+@@ -1,6 +1,12 @@
+ // SPDX-FileCopyrightText: Copyright 2024-2026 shadPS4 Emulator Project
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
++#include <pthread.h>
++#include <thread>
++#include <cstdio>
++#include <chrono>
++#include <atomic>
++#include <sys/sysinfo.h>
+ #include <xxhash.h>
+ 
+ #include <mutex>
+@@ -670,25 +676,53 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
+     ForEachImageInRegion(info.guest_address, info.guest_size,
+                          [&](ImageId image_id, Image& image) { image_ids.push_back(image_id); });
+ 
++    // PocketOberon (from bbport): a texture made without its largest levels serves only the
++    // sampled binding of that very texture. Used any other way, or overlapped by another image,
++    // it goes (it is made again whole) and its address keeps its textures whole from then on.
++    for (auto it = image_ids.begin(); it != image_ids.end();) {
++        const Image& reduced = slot_images[*it];
++        if (reduced.info.skip_levels == 0) {
++            ++it;
++            continue;
++        }
++        const ImageInfo& whole = reduced.guest_info;
++        const bool same = desc.type == BindingType::Texture && !desc.view_info.is_storage &&
++                          whole.guest_address == info.guest_address &&
++                          whole.guest_size == info.guest_size && whole.size == info.size &&
++                          whole.type == info.type && !(whole.resources < info.resources) &&
++                          !(info.resources < whole.resources) &&
++                          IsVulkanFormatCompatible(whole.pixel_format, info.pixel_format);
++        if (same) {
++            ++it;
++            continue;
++        }
++        whole_textures.insert(whole.guest_address);
++        const ImageId id = *it;
++        it = image_ids.erase(it);
++        FreeImage(id);
++    }
++
+     ImageId image_id{};
+ 
+     // Check for a perfect match first
+     for (const auto& cache_id : image_ids) {
+         auto& cache_image = slot_images[cache_id];
+-        if (cache_image.info.guest_address != info.guest_address) {
++        const ImageInfo& cache_info =
++            cache_image.info.skip_levels ? cache_image.guest_info : cache_image.info;
++        if (cache_info.guest_address != info.guest_address) {
+             continue;
+         }
+-        if (cache_image.info.guest_size != info.guest_size) {
++        if (cache_info.guest_size != info.guest_size) {
+             continue;
+         }
+-        if (cache_image.info.size != info.size) {
++        if (cache_info.size != info.size) {
+             continue;
+         }
+-        if (!IsVulkanFormatCompatible(cache_image.info.pixel_format, info.pixel_format) ||
+-            !IsViewTypeCompatible(info.type, cache_image.info.type)) {
++        if (!IsVulkanFormatCompatible(cache_info.pixel_format, info.pixel_format) ||
++            !IsViewTypeCompatible(info.type, cache_info.type)) {
+             continue;
+         }
+-        if (exact_fmt && info.pixel_format != cache_image.info.pixel_format) {
++        if (exact_fmt && info.pixel_format != cache_info.pixel_format) {
+             continue;
+         }
+         image_id = cache_id;
+@@ -715,10 +749,12 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
+ 
+     if (image_id) {
+         Image& image_resolved = slot_images[image_id];
+-        if (exact_fmt && info.pixel_format != image_resolved.info.pixel_format) {
++        const ImageInfo& resolved_info =
++            image_resolved.info.skip_levels ? image_resolved.guest_info : image_resolved.info;
++        if (exact_fmt && info.pixel_format != resolved_info.pixel_format) {
+             // Cannot reuse this image as we need the exact requested format.
+             image_id = {};
+-        } else if (image_resolved.info.resources < info.resources) {
++        } else if (resolved_info.resources < info.resources) {
+             // The image was clearly picked up wrong.
+             FreeImage(image_id);
+             image_id = {};
+@@ -727,7 +763,13 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
+     }
+     // Create and register a new image
+     if (!image_id) {
+-        image_id = slot_images.insert(instance, scheduler, blit_helper, slot_image_views, info);
++        if (const u32 skip = SkipLevelsFor(desc)) {
++            image_id = slot_images.insert(instance, scheduler, blit_helper, slot_image_views,
++                                          info.Reduced(skip));
++            slot_images[image_id].guest_info = info;
++        } else {
++            image_id = slot_images.insert(instance, scheduler, blit_helper, slot_image_views, info);
++        }
+         RegisterImage(image_id);
+     }
+ 
+@@ -742,16 +784,83 @@ ImageId TextureCache::FindImage(ImageDesc& desc, bool exact_fmt) {
+     if (view_slice > 0) {
+         desc.view_info.range.base.layer = view_slice;
+     }
++    AdjustView(image, desc.view_info);
+ 
+     return image_id;
+ }
+ 
++/// PocketOberon texture quality (POCKETOBERON_TEXTURE_QUALITY: full, half, quarter or auto, set
++/// per game by the app): the largest levels to leave out. Auto: half on a device with 12 GB of
++/// RAM or less, else full. Same rules as bbport's BB_TEXTURE_QUALITY.
++static u32 WantedSkipLevels() {
++    static const u32 wanted = [] {
++        const char* env = std::getenv("POCKETOBERON_TEXTURE_QUALITY");
++        const std::string_view quality = env ? env : "";
++        u32 skip = 0;
++        if (quality == "half") {
++            skip = 1;
++        } else if (quality == "quarter") {
++            skip = 2;
++        } else if (quality != "full") {
++            struct sysinfo si {};
++            if (sysinfo(&si) == 0 && u64(si.totalram) * si.mem_unit <= (u64{12} << 30)) {
++                skip = 1;
++            }
++        }
++        LOG_INFO(Render_Vulkan, "Texture quality: {} ({})",
++                 skip == 2 ? "quarter" : skip == 1 ? "half" : "full",
++                 quality.empty() || quality == "auto" ? "auto" : "set");
++        return skip;
++    }();
++    return wanted;
++}
++
++u32 TextureCache::SkipLevelsFor(const ImageDesc& desc) {
++    const u32 wanted = WantedSkipLevels();
++    const ImageInfo& info = desc.info;
++    // Sampled, block-compressed, mipmapped 2D textures the CPU wrote (the materials): not render
++    // targets, storage, depth, volumes or lookup tables, whose texel sizes shaders may rely on.
++    if (wanted == 0 || desc.type != BindingType::Texture || desc.view_info.is_storage ||
++        !info.props.is_block || info.props.is_depth || info.props.is_volume ||
++        info.num_samples != 1 || info.resources.levels < 3 ||
++        whole_textures.contains(info.guest_address)) {
++        return 0;
++    }
++    u32 skip = 0;
++    while (skip < wanted && info.resources.levels - skip >= 3 &&
++           std::min(info.size.width, info.size.height) >> skip >= 512) {
++        ++skip;
++    }
++    if (skip != 0 && buffer_cache.IsRegionGpuModified(info.guest_address, info.guest_size)) {
++        return 0; // the GPU wrote it: a render to texture
++    }
++    return skip;
++}
++
++void TextureCache::AdjustView(const Image& image, ImageViewInfo& view) {
++    const u32 skip = image.info.skip_levels;
++    if (skip == 0) {
++        return;
++    }
++    // Guest levels [first, last] -> the image's: those it left out become its level 0.
++    const u32 first = view.range.base.level;
++    const u32 last = first + std::max(view.range.extent.levels, 1u) - 1;
++    const u32 levels = image.info.resources.levels;
++    const u32 new_first = std::min(first > skip ? first - skip : 0u, levels - 1);
++    const u32 new_last = std::min(last > skip ? last - skip : 0u, levels - 1);
++    view.range.base.level = new_first;
++    view.range.extent.levels = std::max(new_last, new_first) - new_first + 1;
++}
++
+ ImageId TextureCache::FindImageFromRange(VAddr address, size_t size, bool ensure_valid) {
+     ImageIds image_ids;
+     ForEachImageInRegion(address, size, [&](ImageId image_id, Image& image) {
+         if (image.info.guest_address != address) {
+             return;
+         }
++        if (image.info.skip_levels != 0) {
++            return; // a texture without its largest levels (the game's memory holds them all)
++        }
+         if (ensure_valid && !image.SafeToDownload()) {
+             return;
+         }
+@@ -940,8 +1049,11 @@ void TextureCache::RefreshImage(Image& image) {
+         });
+     }
+ 
++    // A texture without its largest levels is detiled whole (guest_info); its copies then start
++    // at the first level it keeps, whose layout entries are the guest's.
+     const auto [buffer, offset] =
+-        tile_manager.DetileImage(in_buffer->Handle(), in_offset, image.info);
++        tile_manager.DetileImage(in_buffer->Handle(), in_offset,
++                                 image.info.skip_levels ? image.guest_info : image.info);
+     for (auto& copy : image_copies) {
+         copy.bufferOffset += offset;
+     }
+@@ -1114,6 +1226,80 @@ void TextureCache::UntrackImageTail(ImageId image_id) {
+     tracker.UpdatePageWatchers<false>(addr, size);
+ }
+ 
++// PocketOberon (after bbport's texture budget): on a phone the GPU's memory is the system's RAM,
++// shared with the game's memory and with Android. A watcher reads /proc/meminfo every 2 s; while
++// the system is short of memory the collector frees idle textures even below its own limits, so
++// Android's low-memory killer is less likely to end the game. POCKETOBERON_TEXTURE_ADAPT=0 turns
++// it off. 0: fine, 1: short (MemAvailable < 1 GB or swap over 50 % used), 2: critical
++// (MemAvailable < 512 MB or swap over 80 % used). Back to fine after 10 s with MemAvailable over
++// 1.5 GB and swap under 40 % used.
++static std::atomic<int> system_memory_pressure{0};
++
++static void WatchSystemMemory() {
++    pthread_setname_np(pthread_self(), "TexMemWatch");
++    int level = 0;
++    int relaxed_checks = 0;
++    while (true) {
++        std::this_thread::sleep_for(std::chrono::seconds(2));
++        u64 available = 0, swap_total = 0, swap_free = 0;
++        int found = 0;
++        if (FILE* f = std::fopen("/proc/meminfo", "r")) {
++            char line[128];
++            while (found < 3 && std::fgets(line, sizeof(line), f)) {
++                unsigned long long kb;
++                if (std::sscanf(line, "MemAvailable: %llu kB", &kb) == 1) {
++                    available = kb << 10, ++found;
++                } else if (std::sscanf(line, "SwapTotal: %llu kB", &kb) == 1) {
++                    swap_total = kb << 10, ++found;
++                } else if (std::sscanf(line, "SwapFree: %llu kB", &kb) == 1) {
++                    swap_free = kb << 10, ++found;
++                }
++            }
++            std::fclose(f);
++        }
++        if (found != 3) {
++            continue;
++        }
++        const u64 swap_used_pct =
++            swap_total ? (swap_total - std::min(swap_free, swap_total)) * 100 / swap_total : 0;
++        int next = level;
++        if (available < 512_MB || swap_used_pct > 80) {
++            next = 2;
++            relaxed_checks = 0;
++        } else if (available < 1_GB || swap_used_pct > 50) {
++            // Out of critical only with some margin, so it doesn't flip every 2 s.
++            next = level == 2 && (available < 768_MB || swap_used_pct > 70) ? 2 : 1;
++            relaxed_checks = 0;
++        } else if (available > 1536_MB && swap_used_pct < 40) {
++            if (++relaxed_checks >= 5) {
++                next = 0;
++            }
++        } else {
++            relaxed_checks = 0;
++        }
++        if (next != level) {
++            LOG_INFO(Render_Vulkan,
++                     "Texture cache: system memory {} (MemAvailable {} MB, swap {}% of {} MB used)",
++                     next == 2 ? "critical" : next == 1 ? "short" : "fine", available >> 20,
++                     swap_used_pct, swap_total >> 20);
++            level = next;
++            system_memory_pressure.store(level, std::memory_order_relaxed);
++        }
++    }
++}
++
++static int SystemMemoryPressure() {
++    static const bool started = [] {
++        const char* env = std::getenv("POCKETOBERON_TEXTURE_ADAPT");
++        if (env != nullptr && env[0] == '0') {
++            return false;
++        }
++        std::thread(WatchSystemMemory).detach();
++        return true;
++    }();
++    return started ? system_memory_pressure.load(std::memory_order_relaxed) : 0;
++}
++
+ void TextureCache::RunGarbageCollector() {
+     SCOPE_EXIT {
+         ++gc_tick;
+@@ -1121,7 +1307,8 @@ void TextureCache::RunGarbageCollector() {
+     if (instance.CanReportMemoryUsage()) {
+         total_used_memory = instance.GetDeviceMemoryUsage();
+     }
+-    if (total_used_memory < trigger_gc_memory) {
++    const int system_pressure = SystemMemoryPressure();
++    if (total_used_memory < trigger_gc_memory && system_pressure == 0) {
+         return;
+     }
+     std::scoped_lock lock{mutex};
+@@ -1131,8 +1318,9 @@ void TextureCache::RunGarbageCollector() {
+     size_t num_deletions = 0;
+ 
+     const auto configure = [&](bool allow_aggressive) {
+-        pressured = total_used_memory >= pressure_gc_memory;
+-        aggresive = allow_aggressive && total_used_memory >= critical_gc_memory;
++        pressured = total_used_memory >= pressure_gc_memory || system_pressure >= 1;
++        aggresive =
++            allow_aggressive && (total_used_memory >= critical_gc_memory || system_pressure >= 2);
+         ticks_to_destroy = aggresive ? 160 : pressured ? 80 : 16;
+         ticks_to_destroy = std::min(ticks_to_destroy, gc_tick);
+         num_deletions = aggresive ? 40 : pressured ? 20 : 10;
+@@ -1156,7 +1344,7 @@ void TextureCache::RunGarbageCollector() {
+             DownloadImageMemory(image_id);
+         }
+         FreeImage(image_id);
+-        if (total_used_memory < critical_gc_memory) {
++        if (system_pressure == 0 && total_used_memory < critical_gc_memory) {
+             if (aggresive) {
+                 num_deletions >>= 2;
+                 aggresive = false;
+@@ -1174,7 +1362,7 @@ void TextureCache::RunGarbageCollector() {
+     configure(false);
+     lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
+ 
+-    if (total_used_memory >= critical_gc_memory) {
++    if (total_used_memory >= critical_gc_memory || system_pressure >= 2) {
+         // If we are still over the critical limit, run an aggressive GC
+         configure(true);
+         lru_cache.ForEachItemBelow(gc_tick - ticks_to_destroy, clean_up);
+diff --git a/src/video_core/texture_cache/texture_cache.h b/src/video_core/texture_cache/texture_cache.h
+index aed0c94..ac4f87e 100644
+--- a/src/video_core/texture_cache/texture_cache.h
++++ b/src/video_core/texture_cache/texture_cache.h
+@@ -336,6 +336,13 @@ private:
+     bool readback_linear_images;
+     PageTable page_table;
+     std::mutex mutex;
++
++    /// PocketOberon texture quality: how many of the largest levels to leave out of a new
++    /// texture, and the view adjustment for such textures.
++    u32 SkipLevelsFor(const ImageDesc& desc);
++    static void AdjustView(const Image& image, ImageViewInfo& view);
++    /// Addresses whose textures are kept whole: used other than as a sampled texture.
++    std::unordered_set<VAddr> whole_textures;
+     struct MetaDataInfo {
+         enum class Type {
+             CMask,
