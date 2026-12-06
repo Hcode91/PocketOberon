@@ -1,0 +1,82 @@
+PocketOberon: AOT: also search the base game folder for libraries
+
+With an update installed, eboot.bin comes from CUSA00000-patch, which has no
+sce_module, so libc/Fios2/NpToolkit2 were never translated. Search the base
+folder too, and skip sce_sys (about/right.sprx is not an ELF).
+
+--- a/src/core/linker.cpp
++++ b/src/core/linker.cpp
+@@ -243,8 +243,22 @@
+ // only loads later (for example Unity's Il2CppUserAssemblies.prx) are loaded here as well.
+ void Linker::GenerateAotCaches() {
+     const auto game_dir = m_modules[0]->file.parent_path();
++    // An update folder (CUSA00000-patch / -UPDATE) holds the newer eboot.bin but usually not
++    // sce_module: the libraries stay in the base game folder, so both are searched.
++    std::vector<std::filesystem::path> game_dirs{game_dir};
++    for (const std::string suffix : {"-patch", "-UPDATE"}) {
++        const auto folder = game_dir.filename().string();
++        if (folder.size() > suffix.size() && folder.ends_with(suffix)) {
++            game_dirs.push_back(game_dir.parent_path() /
++                                folder.substr(0, folder.size() - suffix.size()));
++        }
++    }
+     std::vector<std::filesystem::path> extra;
+     const auto consider = [&](const std::filesystem::path& path) {
++        // sce_sys holds metadata (about/right.sprx is not an ELF), never game code.
++        for (const auto& part : path) {
++            if (part == "sce_sys") return;
++        }
+         auto ext = path.extension().string();
+         std::transform(ext.begin(), ext.end(), ext.begin(),
+                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+@@ -272,27 +286,32 @@
+         "libSceFontGsm",
+     };
+     std::error_code ec;
+-    for (const char* name : game_libraries) {
+-        for (const char* ext : {".prx", ".sprx"}) {
+-            const auto path = game_dir / "sce_module" / (std::string(name) + ext);
+-            if (std::filesystem::is_regular_file(path, ec)) consider(path);
++    for (const auto& dir : game_dirs) {
++        LOG_INFO(Core_Linker, "AOT: looking for libraries in {}", dir.string());
++        for (const char* name : game_libraries) {
++            for (const char* ext : {".prx", ".sprx"}) {
++                const auto path = dir / "sce_module" / (std::string(name) + ext);
++                if (std::filesystem::is_regular_file(path, ec)) consider(path);
++            }
+         }
++        ec.clear();
++        for (const auto& entry : std::filesystem::directory_iterator(dir / "sce_module", ec)) {
++            consider(entry.path());
++        }
++        if (ec) LOG_WARNING(Core_Linker, "AOT: can't list {}/sce_module: {}", dir.string(), ec.message());
+     }
+-    ec.clear();
+-    for (const auto& entry : std::filesystem::directory_iterator(game_dir / "sce_module", ec)) {
+-        consider(entry.path());
+-    }
+-    if (ec) LOG_WARNING(Core_Linker, "AOT: can't list sce_module: {}", ec.message());
+-    // Then anything else in the game folder (skipping folders shared storage refuses).
+-    ec.clear();
+-    auto it = std::filesystem::recursive_directory_iterator(
+-        game_dir, std::filesystem::directory_options::skip_permission_denied, ec);
+-    while (!ec && it != std::filesystem::recursive_directory_iterator()) {
+-        std::error_code entry_ec;
+-        if (it->is_regular_file(entry_ec)) consider(it->path());
+-        it.increment(ec);
++    // Then anything else in the game folders (skipping folders shared storage refuses).
++    for (const auto& dir : game_dirs) {
++        ec.clear();
++        auto it = std::filesystem::recursive_directory_iterator(
++            dir, std::filesystem::directory_options::skip_permission_denied, ec);
++        while (!ec && it != std::filesystem::recursive_directory_iterator()) {
++            std::error_code entry_ec;
++            if (it->is_regular_file(entry_ec)) consider(it->path());
++            it.increment(ec);
++        }
++        if (ec) LOG_WARNING(Core_Linker, "AOT: scan of {} stopped early: {}", dir.string(), ec.message());
+     }
+-    if (ec) LOG_WARNING(Core_Linker, "AOT: game folder scan stopped early: {}", ec.message());
+     LOG_INFO(Core_Linker, "AOT: {} more modules to translate", extra.size());
+     for (const auto& path : extra) {
+         LOG_INFO(Core_Linker, "AOT: also translating {}", path.string());
